@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { OverlayData } from '../snapshot';
   import ScoreFlash from './ScoreFlash.svelte';
+  import PlayerCardsStrip from './PlayerCardsStrip.svelte';
 
   let { data }: { data: OverlayData } = $props();
 
@@ -55,6 +56,8 @@
       </div>
     </div>
   </div>
+
+  <PlayerCardsStrip cards={data.player_cards} phase={data.phase} />
 </section>
 
 <style>
@@ -65,13 +68,12 @@
     --side-b-soft: rgba(240, 168, 106, 0.45);
     --board-ink: #fff8eb;
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
+    inset: 0;
     padding: 0;
     margin: 0;
     display: block;
     width: 100%;
+    pointer-events: none;
   }
 
   .board {

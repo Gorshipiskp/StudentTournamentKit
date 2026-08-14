@@ -76,6 +76,95 @@ describe('parseOverlaySnapshot', () => {
     ).toThrow(SnapshotParseError);
   });
 
+  it('parses optional player_cards and ignores missing field', () => {
+    const without = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 1 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+      },
+    });
+    expect(without.data.player_cards).toBeUndefined();
+
+    const withCards = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 5,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 1 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+        player_cards: {
+          team_a: [
+            {
+              nickname: 'Frost',
+              side: 'team_a',
+              hp: 100,
+              armor: 100,
+              money: 4300,
+              weapon: 'm4a1',
+              nades: ['he', 'flash'],
+              alive: true,
+            },
+          ],
+          team_b: [{ name: 'Ash', side: 'team_b', hp: 80, money: 2100, weapon: 'ak47' }],
+        },
+      },
+    });
+    expect(withCards.data.player_cards?.team_a).toHaveLength(1);
+    expect(withCards.data.player_cards?.team_a[0].nickname).toBe('Frost');
+    expect(withCards.data.player_cards?.team_a[0].nades).toEqual(['he', 'flash']);
+    expect(withCards.data.player_cards?.team_b[0].nickname).toBe('Ash');
+    expect(withCards.data.player_cards?.team_b[0].alive).toBe(true);
+    expect(withCards.data.player_cards?.mode).toBe('auto');
+  });
+
+  it('parses player_cards.mode hidden', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 0 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+        player_cards: { mode: 'hidden', team_a: [{ nickname: 'Frost' }], team_b: [] },
+      },
+    });
+    expect(snap.data.player_cards?.mode).toBe('hidden');
+  });
+
+  it('skips nameless player_cards slots instead of inventing zeros', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 0 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+        player_cards: {
+          team_a: [{ hp: 0, money: 0 }, { nickname: 'Nova', money: 800 }],
+          team_b: [],
+        },
+      },
+    });
+    expect(snap.data.player_cards?.team_a).toHaveLength(1);
+    expect(snap.data.player_cards?.team_a[0].nickname).toBe('Nova');
+    expect(snap.data.player_cards?.team_b).toEqual([]);
+  });
+
   it('parses optional fx block', () => {
     const snap = parseOverlaySnapshot({
       protocol: 1,
@@ -99,6 +188,35 @@ describe('parseOverlaySnapshot', () => {
     });
     expect(snap.data.fx?.kind).toBe('bomb_planted');
     expect(snap.data.fx?.timer_sec).toBe(40);
+  });
+
+  it('parses mvp fields on round_win without dropping kind', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 5,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 1 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+        fx: {
+          kind: 'round_win',
+          at: '2026-08-14T12:00:00.000Z',
+          ttl_ms: 7500,
+          seq: 12,
+          label: 'Победа CT',
+          side: 'team_a',
+          mvp_name: 'Frost',
+          mvp_reason: 'Лучший в раунде',
+        },
+      },
+    });
+    expect(snap.data.fx?.kind).toBe('round_win');
+    expect(snap.data.fx?.label).toBe('Победа CT');
+    expect(snap.data.fx?.mvp_name).toBe('Frost');
+    expect(snap.data.fx?.mvp_reason).toBe('Лучший в раунде');
   });
 
   it('emptyOverlaySnapshot has waiting scene', () => {

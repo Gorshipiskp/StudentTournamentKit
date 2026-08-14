@@ -2,9 +2,11 @@
   import OverlayView from './OverlayView.svelte';
   import type { OverlaySnapshot } from './snapshot';
   import { parseOverlaySnapshot } from './snapshot';
+  import type { PlayerCardsMode } from './playerCardsMode';
   import {
     buildLabFx,
     emptyLabSnapshot,
+    mockPlayerCards,
     patchOverlayScene,
     postOverlayFx,
     postOverlayOverride,
@@ -58,6 +60,8 @@
       if (opts?.round != null) body.round = opts.round;
       if (opts?.timer_sec != null) body.timer_sec = opts.timer_sec;
       if (opts?.has_kit != null) body.has_kit = opts.has_kit;
+      if (opts?.mvp_name) body.mvp_name = opts.mvp_name;
+      if (opts?.mvp_reason) body.mvp_reason = opts.mvp_reason;
       const raw = await postOverlayFx(matchId.trim(), body);
       snapshot = parseOverlaySnapshot(raw);
       note = `На матч ${matchId.trim()}: ${kind}`;
@@ -143,6 +147,52 @@
     roundNo = 8;
     note = 'Превью сброшено';
   }
+
+  function showMockCards() {
+    bumpLocal((s) => ({
+      ...s,
+      data: { ...s.data, scene: 'ingame', player_cards: mockPlayerCards() },
+    }));
+    note = 'Карточки состава (мок)';
+  }
+
+  function hideMockCards() {
+    bumpLocal((s) => ({
+      ...s,
+      data: { ...s.data, player_cards: undefined },
+    }));
+    note = 'Карточки убраны';
+  }
+
+  function setCardMode(mode: PlayerCardsMode) {
+    bumpLocal((s) => {
+      const base = s.data.player_cards ?? mockPlayerCards();
+      return {
+        ...s,
+        data: { ...s.data, scene: 'ingame', player_cards: { ...base, mode } },
+      };
+    });
+    note =
+      mode === 'hidden'
+        ? 'Карточки скрыты'
+        : mode === 'always'
+          ? 'Карточки всегда на экране'
+          : 'Карточки в закупке';
+  }
+
+  function showMockMvp() {
+    void fire('round_win', {
+      side: 'team_a',
+      round: roundNo,
+      mvp_name: 'Frost',
+      mvp_reason: 'Лучший в раунде',
+    });
+  }
+
+  function setLabPhase(phase: 'buy' | 'live') {
+    bumpLocal((s) => ({ ...s, data: { ...s.data, phase } }));
+    note = phase === 'buy' ? 'Фаза: закупка' : 'Фаза: раунд';
+  }
 </script>
 
 <div class="lab">
@@ -175,6 +225,9 @@
         <button type="button" class="btn primary" disabled={busy} onclick={() => fire('round_win', { side: 'team_b', round: roundNo })}
           >Победа T</button
         >
+        <button type="button" class="btn primary" disabled={busy} onclick={showMockMvp}
+          >Показать MVP</button
+        >
         <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_planted', { site: 1 })}
           >Бомба A</button
         >
@@ -206,6 +259,34 @@
           >Раунд <input type="number" min="0" bind:value={roundNo} /></label
         >
         <button type="button" class="btn" disabled={busy} onclick={() => pushScore()}>Применить</button>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Карточки игроков</h2>
+      <p class="hint">Полоска внизу. Авто — только в закупке. Если состава нет — пусто.</p>
+      <div class="grid">
+        <button type="button" class="btn primary" disabled={busy} onclick={showMockCards}
+          >Показать карточки</button
+        >
+        <button type="button" class="btn ghost" disabled={busy} onclick={hideMockCards}
+          >Убрать карточки</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={() => setCardMode('hidden')}
+          >Скрыть</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={() => setCardMode('auto')}
+          >Авто (закупка)</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={() => setCardMode('always')}
+          >Всегда</button
+        >
+        <button type="button" class="btn ghost" disabled={busy} onclick={() => setLabPhase('buy')}
+          >Как в закупке</button
+        >
+        <button type="button" class="btn ghost" disabled={busy} onclick={() => setLabPhase('live')}
+          >Как в раунде</button
+        >
       </div>
     </section>
 

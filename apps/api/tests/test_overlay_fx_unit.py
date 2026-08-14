@@ -33,6 +33,26 @@ def test_apply_overlay_fx_clear() -> None:
     assert msg["data"].get("fx") in (None, {})
 
 
+def test_apply_overlay_fx_round_win_with_mvp() -> None:
+    uow = InMemoryUnitOfWork()
+    tid = create_tournament_draft(uow, name="Lab")["tournament_id"]
+    match = create_match(uow, tournament_id=tid, match_id="m_fx_mvp")
+    msg = apply_overlay_fx(
+        uow,
+        match_id=match.id,
+        kind="round_win",
+        side="team_a",
+        round_number=5,
+        mvp_name="Frost",
+        mvp_reason="Лучший в раунде",
+    )
+    fx = msg["data"]["fx"]
+    assert fx["kind"] == "round_win"
+    assert fx["label"] == "Победа CT"
+    assert fx["mvp_name"] == "Frost"
+    assert fx["mvp_reason"] == "Лучший в раунде"
+
+
 def test_apply_overlay_fx_unknown_kind() -> None:
     uow = InMemoryUnitOfWork()
     tid = create_tournament_draft(uow, name="Lab")["tournament_id"]

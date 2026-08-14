@@ -25,6 +25,34 @@ from app.domain.tournament.team_entities import Team as DomainTeam
 from app.infrastructure.persistence import models
 
 
+def _extras_from_json(raw: object) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if isinstance(item, str) and item.strip():
+            out.append({"steam_id": item.strip(), "label": "спек"})
+        elif isinstance(item, dict) and item.get("steam_id"):
+            sid = str(item["steam_id"]).strip()
+            if not sid:
+                continue
+            label = str(item.get("label") or "спек").strip() or "спек"
+            out.append({"steam_id": sid, "label": label})
+    return out
+
+
+def _status_from_json(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    return dict(raw)
+
+
+def _players_from_json(raw: object) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict)]
+
+
 def _match_from_row(row: models.Match) -> Match:
     return Match(
         id=row.id,
@@ -45,6 +73,9 @@ def _match_from_row(row: models.Match) -> Match:
         desired_paused=bool(row.desired_paused),
         webhook_secret=row.webhook_secret,
         game_endpoint_url=row.game_endpoint_url,
+        allowlist_extra=_extras_from_json(row.allowlist_extra_json),
+        allowlist_status=_status_from_json(row.allowlist_status_json),
+        live_players=_players_from_json(getattr(row, "live_players_json", None)),
     )
 
 
@@ -66,6 +97,9 @@ def _write_match_row(row: models.Match, match: Match) -> None:
     row.desired_paused = match.desired_paused
     row.webhook_secret = match.webhook_secret
     row.game_endpoint_url = match.game_endpoint_url
+    row.allowlist_extra_json = list(match.allowlist_extra or [])
+    row.allowlist_status_json = dict(match.allowlist_status) if match.allowlist_status else None
+    row.live_players_json = list(match.live_players or [])
 
 
 def _tournament_from_row(row: models.Tournament) -> Tournament:
@@ -125,13 +159,21 @@ def _team_from_row(row: models.Team) -> DomainTeam:
     )
 
 
-def _player_from_row(row: models.Player) -> DomainPlayer:
+def _player_from_row(row: models.Player, *, with_blob: bool = False) -> DomainPlayer:
+    blob = None
+    if with_blob and row.avatar_blob is not None:
+        blob = bytes(row.avatar_blob)
     return DomainPlayer(
         id=row.id,
         team_id=row.team_id,
         nickname=row.nickname,
         steam_id=row.steam_id,
         is_coach=bool(row.is_coach),
+        avatar_blob=blob,
+        avatar_content_type=row.avatar_content_type,
+        steam_avatar_url=row.steam_avatar_url,
+        steam_avatar_fetched_at=row.steam_avatar_fetched_at,
+        updated_at=row.updated_at,
     )
 
 
@@ -213,6 +255,10 @@ class SqlAlchemyPlayerRepository:
                 nickname=player.nickname,
                 steam_id=player.steam_id,
                 is_coach=player.is_coach,
+                avatar_blob=player.avatar_blob,
+                avatar_content_type=player.avatar_content_type,
+                steam_avatar_url=player.steam_avatar_url,
+                steam_avatar_fetched_at=player.steam_avatar_fetched_at,
             )
         )
 
@@ -220,7 +266,7 @@ class SqlAlchemyPlayerRepository:
         row = self._session.get(models.Player, player_id)
         if row is None:
             return None
-        return _player_from_row(row)
+        return _player_from_row(row, with_blob=True)
 
     def save(self, player: DomainPlayer) -> None:
         row = self._session.get(models.Player, player.id)
@@ -230,6 +276,10 @@ class SqlAlchemyPlayerRepository:
         row.steam_id = player.steam_id
         row.is_coach = player.is_coach
         row.team_id = player.team_id
+        row.avatar_blob = player.avatar_blob
+        row.avatar_content_type = player.avatar_content_type
+        row.steam_avatar_url = player.steam_avatar_url
+        row.steam_avatar_fetched_at = player.steam_avatar_fetched_at
 
     def delete(self, player_id: str) -> None:
         row = self._session.get(models.Player, player_id)

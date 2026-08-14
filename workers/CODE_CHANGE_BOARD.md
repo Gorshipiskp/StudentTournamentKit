@@ -8,6 +8,96 @@
 
 ## Ожидают обработки
 
+### 2026-08-14 — TZ015 P5 GATE @developer
+
+- **Пакеты:** TZ015-OWNER-SMOKE; tasks/015 gate_ready; verify artifacts; director.md карточки/MVP
+- **Суть:** smoke §5; Fake VERIFY OK; ждёт @owner → done
+- **tech-overview:** systems/overlay
+
+### 2026-08-14 — TZ015 P4 auto MVP @developer
+
+- **Пакеты:** live_fx mvp_* на round_win; EventFx; Director auto_mvp/hide_mvp; Fake/Bridge round_end.mvp
+- **Суть:** MVP добавляется к победе стороны, не отдельным FX; авто вкл по умолчанию
+- **tech-overview:** systems/overlay
+
+### 2026-08-14 — TZ015 P3 director card mode @developer
+
+- **Пакеты:** overlay override `player_cards_mode`; DirectorPage + OverlayLab; GameScoreReader live vs freeze; playerCardsMode
+- **Суть:** скрыть сильнее авто; авто только в закупке; всегда — и в раунде
+- **tech-overview:** systems/overlay
+
+### 2026-08-14 — TZ015 P2 live roster stitch @developer
+
+- **Пакеты:** GamePlayerReader/PlayerRoster; alembic 0018 live_players; stitch overlay player_cards; heartbeat/round payload players
+- **Суть:** деньги и гранаты с сервера; ник/фото с Platform по Steam; чужой Steam — ник с сервера
+- **tech-overview:** systems/overlay, systems/game-server
+
+### 2026-08-14 — TZ015 P1 player HUD overlay @developer
+
+- **Пакеты:** overlay `player_cards` + IngameScene strip; OverlayLab мок; CONTRACT `players[]`; Fake LoadMatch roster
+- **Суть:** полоска внизу без фейковых нулей; lab показывает мок; живой CS2 — P2
+- **tech-overview:** systems/overlay
+
+### 2026-08-14 — TZ014 P5 GATE @developer
+
+- **Пакеты:** TZ014-OWNER-SMOKE; tasks/014 gate_ready; verify 0016/0017
+- **Суть:** smoke §5; Fake VERIFY OK; ждёт @owner → done
+- **tech-overview:** systems/game-server
+
+### 2026-08-14 — TZ014 P4 статусы allowlist @developer
+
+- **Пакеты:** alembic 0017 status JSON; GET join-list.server; MatchOps статус+красным+confirm live
+- **Суть:** видно, ушло ли на сервер; без Steam — не пустим; пустой live не молчит
+- **tech-overview:** systems/game-server
+
+### 2026-08-14 — TZ014 P3 start-live + спек @developer
+
+- **Пакеты:** alembic 0016 extras JSON; collect/apply join-list; start_match_live; MatchOps поле+кнопка
+- **Суть:** live сам кладёт актуальный список; спек в payload; без Steam не уходит на сервер
+- **tech-overview:** systems/game-server
+
+### 2026-08-14 — TZ014 P2 Bridge kick @developer
+
+- **Пакеты:** `PlayerAllowlist.cs`; CommandListener apply; StkBridgePlugin OnClientAuthorized; Bridge.Tests
+- **Суть:** набор на Bridge; кик «нет в составе матча»; пустой = никого; LoadMatch не открывает всем
+- **tech-overview:** systems/game-server
+
+### 2026-08-14 — TZ014 P1 allowlist контракт @developer
+
+- **Пакеты:** CONTRACT `SetPlayerAllowlist`; Fake state/snapshot; GET join-list; MatchOps «Кто может зайти»
+- **Суть:** один кикер — Bridge (P2); Fake отражает steam_ids; админка пустят/нет ID
+- **tech-overview:** systems/game-server
+
+### 2026-08-14 — TZ013 P5 GATE @developer
+
+- **Пакеты:** TZ013-OWNER-SMOKE; tasks/013 gate_ready; verify artifacts 0014/0015; overlay watchAuth test
+- **Суть:** smoke §5; Fake VERIFY OK; ждёт @owner → done
+- **tech-overview:** systems/teams-players
+
+### 2026-08-14 — TZ013 P4 статусы аватара @developer
+
+- **Пакеты:** player_avatar serve chain; GET stub SVG; TeamsPage captions + img onerror
+- **Суть:** три подписи; заглушка с буквой; avatar_url всегда Platform
+- **tech-overview:** systems/teams-players
+
+### 2026-08-14 — TZ013 P3 аватар Steam @developer
+
+- **Пакеты:** alembic 0015; steam_web_api; players GET redirect; TeamsPage «Подтянуть из Steam»
+- **Суть:** кэш URL Steam, своё фото важнее; ключ только `.env`; avatar_url с Platform
+- **tech-overview:** systems/teams-players
+
+### 2026-08-14 — TZ013 P2 своё фото игрока @developer
+
+- **Пакеты:** alembic 0014; `apps/api` players avatar router; `apps/dashboard` TeamsPage preview
+- **Суть:** загрузка jpeg/png/webp ≤2МБ; публичный GET; убрать фото → 404
+- **tech-overview:** systems/teams-players
+
+### 2026-08-14 — TZ013 P1 SteamID в составе @developer
+
+- **Пакеты:** `apps/api` steam_id parser + teams create/PATCH; `apps/dashboard` TeamsPage
+- **Суть:** нормализация ID64/profiles; уникальность Steam в турнире; поле и статус в «Командах»
+- **tech-overview:** systems/teams-players
+
 ### 2026-08-12 — Admin UI simplify @developer
 
 - **Пакеты:** `apps/dashboard` Admin* / Teams / Bracket / Branding / MatchOps; alpha/organizer

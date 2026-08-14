@@ -19,7 +19,7 @@ from app.domain.match.entities import (
     MATCH_SERVER_ASSIGNED,
     MATCH_WARMUP,
 )
-from app.domain.match.game_command import TYPE_LOAD
+from app.domain.match.game_command import TYPE_ALLOWLIST, TYPE_LOAD
 from app.domain.production.entities import SCENE_INGAME
 from app.infrastructure.adapters.cs2.command_client import (
     GameCommandTransport,
@@ -258,23 +258,55 @@ def start_match_live(
         rebuild_overlay_snapshot(uow, match, correlation_id=correlation_id, notify=True)
 
     load_ack: dict[str, Any] | None = None
-    if send_load_match and not already:
+    allowlist_ack: dict[str, Any] | None = None
+    if send_load_match or transport is not None:
+        from app.application.commands.get_match_join_list import (
+            collect_allowlist_steam_ids,
+            record_allowlist_status,
+        )
+
         client = transport or HttpGameCommandTransport()
-        ack = client.send(
+        steam_ids = collect_allowlist_steam_ids(uow, match_id=match.id)
+        al = client.send(
             endpoint_base=match.game_endpoint_url,
             command_id=str(uuid4()),
-            command_type=TYPE_LOAD,
+            command_type=TYPE_ALLOWLIST,
             match_id=match.id,
             server_id=match.game_server_id,
-            payload={"map": match.map_name or "de_mirage"},
+            payload={"steam_ids": steam_ids},
             correlation_id=correlation_id,
         )
-        load_ack = {
-            "ack_status": ack.ack_status,
-            "http_status": ack.http_status,
-            "error": ack.error,
-            "note": "Bridge may stub LoadMatch until MatchZy load is wired",
+        record_allowlist_status(
+            match,
+            ack_status=al.ack_status,
+            error=al.error,
+            count=len(steam_ids),
+        )
+        uow.matches.save(match)
+        allowlist_ack = {
+            "ack_status": al.ack_status,
+            "http_status": al.http_status,
+            "error": al.error,
+            "count": len(steam_ids),
+            "steam_ids": steam_ids,
+            "empty_live_warning": len(steam_ids) == 0,
         }
+        if send_load_match and not already:
+            ack = client.send(
+                endpoint_base=match.game_endpoint_url,
+                command_id=str(uuid4()),
+                command_type=TYPE_LOAD,
+                match_id=match.id,
+                server_id=match.game_server_id,
+                payload={"map": match.map_name or "de_mirage"},
+                correlation_id=correlation_id,
+            )
+            load_ack = {
+                "ack_status": ack.ack_status,
+                "http_status": ack.http_status,
+                "error": ack.error,
+                "note": "Bridge may stub LoadMatch until MatchZy load is wired",
+            }
 
     uow.commit()
     refreshed = uow.matches.get(match_id)
@@ -311,6 +343,7 @@ def start_match_live(
         "note": note,
         "already_live": already,
         "load_match": load_ack,
+        "allowlist": allowlist_ack,
         "bridge_status": bridge_status,
         "bridge_config": {
             "MatchId": refreshed.id,

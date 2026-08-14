@@ -10,7 +10,9 @@ from app.application.commands.write_audit import write_audit
 from app.domain.audit.entities import ACTION_DIRECTOR_SCORE_OVERRIDE, ACTOR_DIRECTOR
 from app.domain.match.entities import Match
 from app.domain.overlay.entities import OVERLAY_UPDATED, OverlayState
+from app.domain.overlay.live_fx import strip_mvp_fields
 from app.domain.overlay.merge_policy import merge_overlay_data
+from app.domain.overlay.player_cards import platform_players_by_steam, stitch_player_cards
 from app.domain.production.entities import ProductionSession, SCENE_WAITING
 from app.domain.shared.outbox import OutboxMessage
 
@@ -80,8 +82,11 @@ _ALLOWED_OVERRIDE_KEYS = frozenset(
         "map",
         "round",
         "judge_banner",
+        "player_cards_mode",
+        "auto_mvp",
     }
 )
+_PLAYER_CARD_MODES = frozenset({"hidden", "auto", "always"})
 
 
 def apply_overlay_override(
@@ -105,8 +110,11 @@ def apply_overlay_override(
 
     if clear:
         existing.manual_overrides = {}
+        hide_mvp = False
+        live_fx = None
     else:
-        patch = patch or {}
+        patch = dict(patch or {})
+        hide_mvp = bool(patch.pop("hide_mvp", False))
         unknown = set(patch) - _ALLOWED_OVERRIDE_KEYS
         if unknown:
             raise ValueError(f"unknown override keys: {sorted(unknown)}")
@@ -115,8 +123,17 @@ def apply_overlay_override(
             if value is None:
                 merged.pop(key, None)
             else:
+                if key == "player_cards_mode" and value not in _PLAYER_CARD_MODES:
+                    raise ValueError("player_cards_mode must be hidden, auto or always")
+                if key == "auto_mvp":
+                    merged[key] = bool(value)
+                    continue
                 merged[key] = value
         existing.manual_overrides = merged
+        live_fx = None
+        if hide_mvp:
+            prev_fx = existing.data.get("fx") if isinstance(existing.data, dict) else None
+            live_fx = strip_mvp_fields(prev_fx if isinstance(prev_fx, dict) else None)
 
     uow.overlays.save(existing)
     write_audit(
@@ -125,7 +142,11 @@ def apply_overlay_override(
         action=ACTION_DIRECTOR_SCORE_OVERRIDE,
         actor_type=ACTOR_DIRECTOR,
         tournament_id=match.tournament_id,
-        payload={"clear": clear, "fields": sorted((patch or {}).keys()) if not clear else []},
+        payload={
+            "clear": clear,
+            "fields": sorted((patch or {}).keys()) if not clear else [],
+            "hide_mvp": hide_mvp,
+        },
         correlation_id=correlation_id,
     )
     return rebuild_overlay_snapshot(
@@ -133,6 +154,7 @@ def apply_overlay_override(
         match,
         correlation_id=correlation_id,
         notify=True,
+        live_fx=live_fx,
     )
 
 
@@ -195,6 +217,15 @@ def _persist_snapshot(
     elif previous and isinstance(previous.data.get("fx"), dict):
         fx = dict(previous.data["fx"])
 
+    by_steam = platform_players_by_steam(
+        [
+            player
+            for team in uow.teams.list_for_tournament(match.tournament_id)
+            for player in uow.players.list_for_team(team.id)
+        ]
+    )
+    cards = stitch_player_cards(match.live_players, by_steam)
+
     data = merge_overlay_data(
         match_public=match.to_public_dict(),
         desired_scene=production.desired_scene or SCENE_WAITING,
@@ -202,6 +233,7 @@ def _persist_snapshot(
         branding=_branding_for_match(uow, match),
         tournament_name=_tournament_name(uow, match),
         live_fx=fx,
+        player_cards=cards,
     )
     state = OverlayState(
         match_id=match.id,

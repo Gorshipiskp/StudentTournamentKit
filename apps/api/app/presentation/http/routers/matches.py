@@ -29,6 +29,12 @@ from app.application.commands.start_match import (
 )
 from app.application.commands.sync_match_scoreboard import sync_match_scoreboard
 from app.application.commands.get_match_health import get_match_health
+from app.application.commands.get_match_join_list import (
+    AllowlistError,
+    add_allowlist_extra,
+    apply_match_allowlist,
+    get_match_join_list,
+)
 from app.application.commands.update_production import (
     ProductionConflict,
     get_production,
@@ -85,6 +91,11 @@ class StartLiveBody(BaseModel):
     )
 
 
+class JoinListExtraBody(BaseModel):
+    steam_id: str
+    label: str | None = None
+
+
 class ProductionPatchBody(BaseModel):
     desired_scene: str | None = None
     desired_stream: str | None = None
@@ -98,6 +109,9 @@ class OverlayOverrideBody(BaseModel):
     map: str | None = None
     round: int | None = None
     judge_banner: str | None = None
+    player_cards_mode: str | None = None
+    auto_mvp: bool | None = None
+    hide_mvp: bool | None = None
     clear: bool = False
 
 
@@ -113,6 +127,9 @@ class OverlayFxBody(BaseModel):
     round: int | None = Field(default=None, ge=0)
     timer_sec: int | None = Field(default=None, ge=1)
     has_kit: bool | None = None
+    mvp_name: str | None = None
+    mvp_reason: str | None = None
+    mvp_steam_id: str | None = None
     clear: bool = False
 
 
@@ -162,6 +179,58 @@ def get_match(match_id: str) -> dict[str, Any]:
                 delay = int(raw.strip())
         pub["configured_broadcast_delay_seconds"] = delay
         return pub
+
+
+@router.get("/{match_id}/join-list")
+def get_match_join_list_endpoint(
+    match_id: str,
+    _session: RequireOrganizer,
+) -> dict[str, Any]:
+    """Organizer: who from the match roster would be let onto the server."""
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return get_match_join_list(uow, match_id=match_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{match_id}/join-list/extras")
+def post_match_join_list_extra(
+    match_id: str,
+    body: JoinListExtraBody,
+    _session: RequireOrganizer,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return add_allowlist_extra(
+                uow,
+                match_id=match_id,
+                steam_raw=body.steam_id,
+                label=body.label,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        status = 409 if exc.code == "steam_duplicate" else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/apply")
+def post_match_join_list_apply(
+    match_id: str,
+    _session: RequireOrganizer,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return apply_match_allowlist(
+                uow,
+                match_id=match_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
 
 
 @router.post("/{match_id}/start")
@@ -327,6 +396,9 @@ def post_overlay_fx(match_id: str, body: OverlayFxBody) -> dict[str, Any]:
                 round_number=body.round,
                 timer_sec=body.timer_sec,
                 has_kit=body.has_kit,
+                mvp_name=body.mvp_name,
+                mvp_reason=body.mvp_reason,
+                mvp_steam_id=body.mvp_steam_id,
                 clear=body.clear,
                 correlation_id=get_correlation_id() or None,
             )

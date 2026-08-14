@@ -19,6 +19,7 @@ from app.presentation.http.routers import (
     internal_cs2,
     invites,
     matches,
+    players,
     ready,
     teams,
     tournaments,
@@ -53,6 +54,7 @@ app.include_router(foundation.router)
 app.include_router(auth.router)
 app.include_router(tournaments.router)
 app.include_router(teams.router)
+app.include_router(players.router)
 app.include_router(bracket.router)
 app.include_router(branding.router)
 app.include_router(matches.router)

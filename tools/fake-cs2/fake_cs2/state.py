@@ -13,6 +13,39 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def mock_players() -> list[dict[str, Any]]:
+    """Ten mock pawns after LoadMatch (lab / verify). Live CS2 fill is later."""
+    roster: list[tuple[str, str, str, int, list[str]]] = [
+        ("alpha1", "team_a", "m4a1", 4300, ["he", "flash", "smoke"]),
+        ("alpha2", "team_a", "awp", 2700, ["flash", "smoke"]),
+        ("alpha3", "team_a", "m4a1", 3550, ["he", "molotov"]),
+        ("alpha4", "team_a", "usp_silencer", 800, ["flash"]),
+        ("alpha5", "team_a", "m4a1", 1900, ["smoke", "he"]),
+        ("bravo1", "team_b", "ak47", 4750, ["he", "flash", "smoke"]),
+        ("bravo2", "team_b", "ak47", 2100, ["molotov", "flash"]),
+        ("bravo3", "team_b", "awp", 5200, ["smoke"]),
+        ("bravo4", "team_b", "glock", 650, []),
+        ("bravo5", "team_b", "ak47", 3400, ["he", "decoy"]),
+    ]
+    out: list[dict[str, Any]] = []
+    for i, (name, side, weapon, money, nades) in enumerate(roster, start=1):
+        out.append(
+            {
+                "steam_id": f"765611980000000{i:02d}",
+                "name": name,
+                "side": side,
+                "hp": 100,
+                "armor": 100,
+                "helmet": True,
+                "money": money,
+                "weapon": weapon,
+                "nades": list(nades),
+                "alive": True,
+            }
+        )
+    return out
+
+
 @dataclass
 class CommandRecord:
     command_id: str
@@ -37,6 +70,7 @@ class MatchState:
     completed: bool = False
     last_sequence: int = 0
     players: list[dict[str, Any]] = field(default_factory=list)
+    allowlist_steam_ids: list[str] = field(default_factory=list)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _acks: dict[str, CommandRecord] = field(default_factory=dict, repr=False)
 
@@ -54,6 +88,7 @@ class MatchState:
                 "completed": self.completed,
                 "last_sequence": self.last_sequence,
                 "players": list(self.players),
+                "allowlist": {"steam_ids": list(self.allowlist_steam_ids)},
             }
 
     def next_sequence(self) -> int:
@@ -133,6 +168,7 @@ class MatchState:
             self.score_b = 0
             self.paused = False
             self.completed = False
+            self.players = mock_players()
             return {"loaded": True, "map": self.map_name}
 
         if command_type == "PauseMatch":
@@ -172,6 +208,23 @@ class MatchState:
         if command_type == "GetSnapshot":
             return {"snapshot": self.snapshot()}
 
+        if command_type == "SetPlayerAllowlist":
+            raw = payload.get("steam_ids")
+            if not isinstance(raw, list):
+                raise ValueError("steam_ids must be a list")
+            seen: set[str] = set()
+            ids: list[str] = []
+            for item in raw:
+                if not isinstance(item, str):
+                    raise ValueError("steam_ids must be strings")
+                sid = item.strip()
+                if not sid or sid in seen:
+                    continue
+                seen.add(sid)
+                ids.append(sid)
+            self.allowlist_steam_ids = ids
+            return {"steam_ids": list(ids), "count": len(ids)}
+
         raise ValueError(f"unknown command type: {command_type}")
 
     def start_round(self, *, phase: str = "buy") -> dict[str, Any]:
@@ -201,12 +254,24 @@ class MatchState:
             else:
                 raise ValueError("winner must be team_a or team_b")
             self.phase = "freeze"
-            return {
+            mvp = None
+            for player in self.players:
+                if player.get("side") == winner:
+                    mvp = {
+                        "steam_id": player.get("steam_id"),
+                        "name": player.get("name"),
+                        "reason": "лучший в раунде",
+                    }
+                    break
+            payload: dict[str, Any] = {
                 "round": self.round,
                 "score": {"team_a": self.score_a, "team_b": self.score_b},
                 "map": self.map_name,
                 "winner": winner,
             }
+            if mvp is not None:
+                payload["mvp"] = mvp
+            return payload
 
     def mark_tech_pause(self, started: bool) -> None:
         with self._lock:

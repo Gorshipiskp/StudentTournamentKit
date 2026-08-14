@@ -7,6 +7,8 @@
 
 | Скрипт | Назначение |
 |--------|------------|
+| **`dev-desk.ps1`** | **Dev Desk** (TZ012): UI :5199 + при необходимости Desk API :7199 — [apps/dev-desk/README.md](../apps/dev-desk/README.md) |
+| **`dev-desk-api.ps1`** | Только **Dev Desk API** на `127.0.0.1:7199` (оркестратор процессов) |
 | **`live-cs2-local.ps1`** | **Один клик Live CS2:** .env → API → overlay/judge/agent → матч → start-live → Bridge (+ DS) |
 | **`dev-remote.ps1`** | **Dev (remote MySQL):** API + frontends + agent + MediaMTX (WHIP/WHEP) |
 | **`dev-remote.sh`** | То же для bash/WSL |
@@ -21,6 +23,20 @@
 Локальный CS2 DS @owner: [`infra/game-server/LOCAL-CS2-DS.md`](../infra/game-server/LOCAL-CS2-DS.md).  
 **Live матч одной командой:** [`live-cs2-local.ps1`](live-cs2-local.ps1).  
 Live SSH-деплой на VPS — только @owner.
+
+---
+
+## Dev Desk — панель локальных запусков (TZ012)
+
+```powershell
+cd C:\BestCSTournaments
+.\scripts\dev-desk.ps1
+```
+
+UI http://127.0.0.1:5199 · API оркестратора http://127.0.0.1:7199 (только localhost).  
+Поднимает стек (API/фронты/MediaMTX), контекст match ID и ссылки.  
+Smoke: [`workers/developer/notes/TZ012-OWNER-SMOKE.md`](../workers/developer/notes/TZ012-OWNER-SMOKE.md).  
+`verify.ps1` Desk не трогает.
 
 ---
 

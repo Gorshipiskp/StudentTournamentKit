@@ -64,6 +64,17 @@ export type OverlaySnapshot = {
     scene: string;
     team_a: { name: string; score: number };
     team_b: { name: string; score: number };
+    phase?: string | null;
+    player_cards?: {
+      mode?: 'hidden' | 'auto' | 'always';
+      team_a?: unknown[];
+      team_b?: unknown[];
+    };
+    auto_mvp?: boolean;
+    fx?: {
+      kind?: string;
+      mvp_name?: string | null;
+    };
   };
 };
 
@@ -95,6 +106,13 @@ export type PlayerPublic = {
   nickname: string;
   steam_id: string | null;
   is_coach: boolean;
+  has_avatar?: boolean;
+  has_own_avatar?: boolean;
+  has_steam_avatar?: boolean;
+  avatar_source?: 'upload' | 'steam' | 'none';
+  avatar_content_type?: string | null;
+  avatar_version?: string | null;
+  avatar_url?: string | null;
 };
 
 export type TeamPublic = {
@@ -281,6 +299,47 @@ export function createPlayer(
   );
 }
 
+export function patchPlayer(
+  tournamentId: string,
+  teamId: string,
+  playerId: string,
+  body: { nickname?: string; steam_id?: string | null; is_coach?: boolean },
+) {
+  return api<PlayerPublic>(
+    `/api/v1/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/players/${encodeURIComponent(playerId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+  );
+}
+
+export async function uploadPlayerAvatar(playerId: string, file: File): Promise<PlayerPublic> {
+  const token = getOrganizerToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const form = new FormData();
+  form.append('avatar', file);
+  const res = await fetch(`/api/v1/players/${encodeURIComponent(playerId)}/avatar`, {
+    method: 'POST',
+    body: form,
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`${res.status}: ${await res.text()}`);
+  }
+  return res.json() as Promise<PlayerPublic>;
+}
+
+export function deletePlayerAvatar(playerId: string) {
+  return api<PlayerPublic>(`/api/v1/players/${encodeURIComponent(playerId)}/avatar`, {
+    method: 'DELETE',
+  });
+}
+
+export function pullPlayerSteamAvatar(playerId: string) {
+  return api<PlayerPublic>(`/api/v1/players/${encodeURIComponent(playerId)}/avatar/steam`, {
+    method: 'POST',
+  });
+}
+
 export function deletePlayer(
   tournamentId: string,
   teamId: string,
@@ -364,6 +423,67 @@ export function createStaffLinks(matchId: string) {
     `/api/v1/matches/${encodeURIComponent(matchId)}/staff-links`,
     { method: 'POST' },
   );
+}
+
+export type JoinListItem = {
+  player_id: string;
+  nickname: string;
+  team_id: string;
+  team_name: string;
+  steam_id: string | null;
+  allowed: boolean;
+  reason: string | null;
+  extra?: boolean;
+};
+
+export type JoinListServer = {
+  kind: 'none' | 'ok' | 'sent' | 'error';
+  text: string;
+  count: number | null;
+  error: string | null;
+};
+
+export function getMatchJoinList(matchId: string) {
+  return api<{
+    match_id: string;
+    items: JoinListItem[];
+    steam_ids: string[];
+    empty_live_warning?: boolean;
+    server?: JoinListServer;
+  }>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list`);
+}
+
+export function addMatchJoinExtra(
+  matchId: string,
+  steamId: string,
+  label?: string,
+) {
+  return api<{
+    match_id: string;
+    items: JoinListItem[];
+    steam_ids: string[];
+    empty_live_warning?: boolean;
+    server?: JoinListServer;
+  }>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/join-list/extras`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ steam_id: steamId, label: label || undefined }),
+    },
+  );
+}
+
+export function applyMatchJoinList(matchId: string) {
+  return api<{
+    match_id: string;
+    steam_ids: string[];
+    count: number;
+    ack_status: string | null;
+    error: string | null;
+    server?: JoinListServer;
+  }>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/apply`, {
+    method: 'POST',
+  });
 }
 
 /** OBS WHIP: Server = whip_url, Bearer token = bearer (organizer auth). */

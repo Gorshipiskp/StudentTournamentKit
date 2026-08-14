@@ -82,12 +82,12 @@ X-STK-Event-Id: 550e8400-e29b-41d4-a716-446655440000
 |--------|-------|------------------|
 | `match_loaded` | Матч загружен на сервере | `map` |
 | `round_start` | Старт раунда (в т.ч. buy) | `round`, `phase` (`buy` \| `live` \| …) |
-| `round_end` | Конец раунда + счёт | `round`, `score` `{ "team_a", "team_b" }`, `map`, опц. `winner` (`team_a`\|`team_b`) |
+| `round_end` | Конец раунда + счёт | `round`, `score` `{ "team_a", "team_b" }`, `map`, опц. `winner` (`team_a`\|`team_b`), опц. `mvp` `{ steam_id, name, reason }` |
 | `score_changed` | Явное обновление счёта (если не в `round_end`) | `score`, `round` |
 | `tech_pause_started` | Фактическая тех. пауза | `reason` (опц.) |
 | `tech_pause_ended` | Пауза снята | — |
 | `match_completed` | Матч окончен на сервере | `score`, `reason` (`normal` \| `forfeit` \| …) |
-| `heartbeat` | Периодический пульс Bridge/Fake | `bridge_version`, `protocol_version` |
+| `heartbeat` | Периодический пульс Bridge/Fake | `bridge_version`, `protocol_version`; опционально `players` (тот же состав, что snapshot) |
 | `bomb_planted` | C4 заложена | опц. `site`, `timer_sec` (сек до взрыва, default 40) |
 | `bomb_defuse_start` | Начат дефьюз | опц. `has_kit` |
 | `bomb_defused` | Бомба разминирована | опц. `site` |
@@ -126,8 +126,26 @@ Handlers на Platform — идемпотентны: `apply(e); apply(e)` без
 | `ResumeMatch` | Снять паузу | — |
 | `ForfeitMatch` | Тех. поражение | `losing_team`: `team_a` \| `team_b` |
 | `GetSnapshot` | Snapshot для reconcile | — |
+| `SetPlayerAllowlist` | Кого пускать на сервер (SteamID64) | `{ "steam_ids": ["7656…"] }` |
 
 Сырой RCON из application layer **запрещён**.
+
+Один механизм пуска: Bridge хранит набор и не пускает чужих на connect. Roster MatchZy **не** второй кикер.
+
+Пустой `steam_ids` на live = никого не пускать (не «открытый сервер»). Fake принимает команду и кладёт список в snapshot `allowlist.steam_ids` (без кика). Bridge хранит тот же набор и на connect кикает чужих сообщением «нет в составе матча»; `LoadMatch` набор **не** сбрасывает.
+
+Для `SetPlayerAllowlist` при `confirmed`:
+
+```json
+{
+  "command_id": "…",
+  "type": "SetPlayerAllowlist",
+  "status": "confirmed",
+  "timestamp": "…",
+  "error": null,
+  "result": { "steam_ids": ["76561198000000000"], "count": 1 }
+}
+```
 
 ### Ack (ответ HTTP)
 
@@ -186,7 +204,21 @@ HTTP 200 на доставку ≠ команда применена. Успех
   "loaded": true,
   "completed": false,
   "last_sequence": 183,
-  "players": []
+  "players": [
+    {
+      "steam_id": "76561198000000001",
+      "name": "alpha1",
+      "side": "team_a",
+      "hp": 100,
+      "armor": 100,
+      "helmet": true,
+      "money": 4300,
+      "weapon": "ak47",
+      "nades": ["he", "flash", "smoke"],
+      "alive": true
+    }
+  ],
+  "allowlist": { "steam_ids": ["76561198000000000"] }
 }
 ```
 
@@ -195,7 +227,8 @@ HTTP 200 на доставку ≠ команда применена. Успех
 | `phase` | Нормализованная фаза: `warmup` \| `buy` \| `live` \| `freeze` \| `overtime` \| `ended` |
 | `paused` | **Actual** pause на сервере |
 | `last_sequence` | Последний отправленный `sequence` event |
-| `players` | v1 может быть `[]`; формат расширится позже |
+| `players` | Состав с сервера: `steam_id`, `name`, `side` (`team_a` \| `team_b`), `hp`, `armor`, `helmet`, `money`, `weapon`, `nades` (строки), `alive`. Пустой `[]` = нет состава (не подставлять пятёрку нулей). Bridge читает pawn CS2. Fake после `LoadMatch` отдаёт мок. |
+| `allowlist` | Текущий набор SteamID64 после `SetPlayerAllowlist`; Fake отражает сразу |
 
 Также: `GET /v1/snapshot` на Fake (удобство без command_id) — тот же JSON.
 

@@ -187,6 +187,51 @@
     }
   }
 
+  async function setCardMode(mode: 'hidden' | 'auto' | 'always') {
+    busy = true;
+    try {
+      overlay = await postOverride(matchId, { player_cards_mode: mode });
+      toastOk(
+        mode === 'hidden'
+          ? 'Карточки скрыты'
+          : mode === 'always'
+            ? 'Карточки всегда на экране'
+            : 'Карточки в закупке',
+      );
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function setAutoMvp(on: boolean) {
+    busy = true;
+    try {
+      overlay = await postOverride(matchId, { auto_mvp: on });
+      toastOk(on ? 'Авто-MVP включён' : 'Авто-MVP выключен');
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function hideMvpNow() {
+    busy = true;
+    try {
+      overlay = await postOverride(matchId, { hide_mvp: true });
+      toastOk('MVP скрыт, победа стороны на месте');
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
   async function copyOverlayUrl() {
     const origin =
       window.location.port === '8080' || window.location.port === '80' || window.location.port === ''
@@ -243,6 +288,14 @@
   const delayLabel = $derived(
     delaySeconds != null && delaySeconds > 0 ? `${delaySeconds} с` : '90–120 с',
   );
+  const cardMode = $derived(
+    overlay?.data?.player_cards?.mode === 'hidden' ||
+      overlay?.data?.player_cards?.mode === 'always' ||
+      overlay?.data?.player_cards?.mode === 'auto'
+      ? overlay.data.player_cards.mode
+      : 'auto',
+  );
+  const autoMvp = $derived(overlay?.data?.auto_mvp !== false);
   const overall = $derived(health?.overall ?? null);
   const agentOffline = $derived(
     health?.components.agent.status === 'OFFLINE' ||
@@ -369,6 +422,58 @@
           {/each}
         </div>
         <p class="hint muted">Клавиши 1–6 · смена сцены в OBS через агент</p>
+      </section>
+
+      <section class="cards-mode" aria-label="Карточки игроков">
+        <h2>Карточки игроков</h2>
+        <p class="hint muted">Авто — полоска только пока идёт закупка</p>
+        <div class="scene-row cards-row">
+          <button
+            type="button"
+            class="scene-btn"
+            class:active={cardMode === 'hidden'}
+            disabled={busy}
+            onclick={() => setCardMode('hidden')}>Скрыть</button
+          >
+          <button
+            type="button"
+            class="scene-btn"
+            class:active={cardMode === 'auto'}
+            disabled={busy}
+            onclick={() => setCardMode('auto')}>Авто (закупка)</button
+          >
+          <button
+            type="button"
+            class="scene-btn"
+            class:active={cardMode === 'always'}
+            disabled={busy}
+            onclick={() => setCardMode('always')}>Всегда</button
+          >
+        </div>
+      </section>
+
+      <section class="cards-mode" aria-label="MVP раунда">
+        <h2>MVP раунда</h2>
+        <p class="hint muted">После раунда фото и ник лучшего. Победу стороны не прячем.</p>
+        <div class="scene-row cards-row">
+          <button
+            type="button"
+            class="scene-btn"
+            class:active={autoMvp}
+            disabled={busy}
+            onclick={() => setAutoMvp(true)}>Авто-MVP вкл</button
+          >
+          <button
+            type="button"
+            class="scene-btn"
+            class:active={!autoMvp}
+            disabled={busy}
+            onclick={() => setAutoMvp(false)}>Авто-MVP выкл</button
+          >
+          <button type="button" class="scene-btn" disabled={busy} onclick={() => hideMvpNow()}
+            >Скрыть MVP</button
+          >
+        </div>
       </section>
 
       {#if problems.length > 0}
@@ -564,6 +669,16 @@
   }
   .scenes {
     margin-bottom: 1rem;
+  }
+  .cards-mode {
+    margin-bottom: 1rem;
+  }
+  .cards-mode h2 {
+    margin: 0 0 0.35rem;
+    font-size: 0.92rem;
+  }
+  .cards-row {
+    grid-template-columns: repeat(3, 1fr);
   }
   .scene-row {
     display: grid;

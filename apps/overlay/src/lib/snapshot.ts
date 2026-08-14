@@ -1,4 +1,4 @@
-/** Overlay snapshot types + parse (contract v1). */
+import { parsePlayerCardsMode } from './playerCardsMode';
 
 export type OverlayTeam = {
   name: string;
@@ -17,6 +17,30 @@ export type OverlayFx = {
   has_kit?: boolean;
   reason?: string | null;
   round?: number | null;
+  mvp_name?: string | null;
+  mvp_avatar_url?: string | null;
+  mvp_reason?: string | null;
+  mvp_steam_id?: string | null;
+};
+
+export type OverlayPlayerCard = {
+  steam_id?: string | null;
+  nickname: string;
+  avatar_url?: string | null;
+  side: 'team_a' | 'team_b';
+  hp: number;
+  armor: number;
+  helmet?: boolean;
+  money: number;
+  weapon: string;
+  nades: string[];
+  alive: boolean;
+};
+
+export type OverlayPlayerCards = {
+  mode?: 'hidden' | 'auto' | 'always';
+  team_a: OverlayPlayerCard[];
+  team_b: OverlayPlayerCard[];
 };
 
 export type OverlayData = {
@@ -37,6 +61,8 @@ export type OverlayData = {
     colors: Record<string, string>;
   };
   fx?: OverlayFx | null;
+  /** Optional; omit = no strip. Empty arrays = do not paint fake zeros. */
+  player_cards?: OverlayPlayerCards;
 };
 
 export type OverlaySnapshot = {
@@ -66,6 +92,57 @@ function asTeam(value: unknown, label: string): OverlayTeam {
   return {
     name: typeof t.name === 'string' ? t.name : 'Team',
     score: typeof t.score === 'number' ? t.score : Number(t.score) || 0,
+  };
+}
+
+function asFiniteNumber(value: unknown, fallback = 0): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function parsePlayerCard(raw: unknown, fallbackSide: 'team_a' | 'team_b'): OverlayPlayerCard | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  const nickname =
+    typeof p.nickname === 'string' && p.nickname.trim()
+      ? p.nickname.trim()
+      : typeof p.name === 'string' && p.name.trim()
+        ? p.name.trim()
+        : '';
+  if (!nickname) return null;
+  const side = p.side === 'team_b' || p.side === 'team_a' ? p.side : fallbackSide;
+  const nades = Array.isArray(p.nades)
+    ? p.nades.filter((n): n is string => typeof n === 'string' && n.length > 0)
+    : [];
+  return {
+    steam_id: typeof p.steam_id === 'string' ? p.steam_id : null,
+    nickname,
+    avatar_url: typeof p.avatar_url === 'string' && p.avatar_url.trim() ? p.avatar_url : null,
+    side,
+    hp: asFiniteNumber(p.hp),
+    armor: asFiniteNumber(p.armor),
+    helmet: Boolean(p.helmet),
+    money: asFiniteNumber(p.money),
+    weapon: typeof p.weapon === 'string' ? p.weapon : '',
+    nades,
+    alive: p.alive === undefined ? true : Boolean(p.alive),
+  };
+}
+
+function parsePlayerCards(raw: unknown): OverlayPlayerCards | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const teamA = Array.isArray(o.team_a)
+    ? o.team_a.map((c) => parsePlayerCard(c, 'team_a')).filter((c): c is OverlayPlayerCard => c != null)
+    : [];
+  const teamB = Array.isArray(o.team_b)
+    ? o.team_b.map((c) => parsePlayerCard(c, 'team_b')).filter((c): c is OverlayPlayerCard => c != null)
+    : [];
+  return {
+    mode: parsePlayerCardsMode(o.mode),
+    team_a: teamA,
+    team_b: teamB,
   };
 }
 
@@ -109,6 +186,8 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
     };
   }
 
+  const player_cards = parsePlayerCards(dataRaw.player_cards);
+
   let fx: OverlayFx | null = null;
   if (dataRaw.fx && typeof dataRaw.fx === 'object' && !Array.isArray(dataRaw.fx)) {
     const f = dataRaw.fx as Record<string, unknown>;
@@ -126,6 +205,10 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
         has_kit: Boolean(f.has_kit),
         reason: typeof f.reason === 'string' ? f.reason : null,
         round: typeof f.round === 'number' ? f.round : null,
+        mvp_name: typeof f.mvp_name === 'string' ? f.mvp_name : null,
+        mvp_avatar_url: typeof f.mvp_avatar_url === 'string' ? f.mvp_avatar_url : null,
+        mvp_reason: typeof f.mvp_reason === 'string' ? f.mvp_reason : null,
+        mvp_steam_id: typeof f.mvp_steam_id === 'string' ? f.mvp_steam_id : null,
       };
     }
   }
@@ -157,6 +240,7 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
         typeof dataRaw.tournament_name === 'string' ? dataRaw.tournament_name : null,
       branding,
       fx,
+      ...(player_cards ? { player_cards } : {}),
     },
   };
 }

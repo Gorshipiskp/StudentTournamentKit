@@ -45,6 +45,11 @@ class Match:
     desired_paused: bool = False
     webhook_secret: str | None = None
     game_endpoint_url: str | None = None
+    # Extra SteamID64 (spec/admin); survives bracket rebuild while this match row exists (F4).
+    allowlist_extra: list[dict[str, str]] | None = None
+    allowlist_status: dict[str, Any] | None = None
+    # Last CS2/Fake pawn list (overlay cards). Empty = no strip.
+    live_players: list[dict[str, Any]] | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         split_brain = self.desired_paused != self.actual_paused

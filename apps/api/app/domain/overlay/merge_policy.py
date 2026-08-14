@@ -9,6 +9,8 @@ from app.domain.overlay.entities import (
     DEFAULT_TEAM_B_NAME,
     WATERMARK_TEXT,
 )
+from app.domain.overlay.player_cards import overlay_player_cards_block, resolve_player_cards_mode
+from app.domain.overlay.live_fx import auto_mvp_enabled
 
 
 def merge_overlay_data(
@@ -19,6 +21,7 @@ def merge_overlay_data(
     branding: dict[str, Any] | None = None,
     tournament_name: str | None = None,
     live_fx: dict[str, Any] | None = None,
+    player_cards: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Priority: judge_banner > manual_overrides > game_state (score/round/map).
@@ -63,6 +66,7 @@ def merge_overlay_data(
         "paused": bool(match_public.get("actual_paused")),
         "judge": {"status": judge_status, "banner": banner},
         "watermark": {"text": WATERMARK_TEXT, "visible": True},
+        "auto_mvp": auto_mvp_enabled(overrides),
     }
     if tournament_name:
         data["tournament_name"] = tournament_name
@@ -70,4 +74,8 @@ def merge_overlay_data(
         data["branding"] = branding
     if live_fx:
         data["fx"] = live_fx
+    data["player_cards"] = overlay_player_cards_block(
+        player_cards,
+        resolve_player_cards_mode(overrides),
+    )
     return data

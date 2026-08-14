@@ -114,6 +114,15 @@
     }
   }
 
+  async function copyMatchId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      toastOk('Match ID скопирован');
+    } catch {
+      toastErr('Не удалось скопировать');
+    }
+  }
+
   let maxRound = $derived(nodes.reduce((m, n) => Math.max(m, n.round), 0));
   let incompleteSlots = $derived(
     nodes.filter((n) => n.round === 0 && (!n.team_a_id || !n.team_b_id)).length,
@@ -230,9 +239,24 @@
                   </label>
                 </div>
                 {#if node.match_id}
-                  <div id={`match-${node.match_id}`}>
-                    <MatchOps matchId={node.match_id} />
+                  <div class="match-id-row" id={`match-${node.match_id}`}>
+                    <span class="muted">Match ID</span>
+                    <code class="match-id">{node.match_id}</code>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-copy"
+                      onclick={() => void copyMatchId(node.match_id!)}
+                    >
+                      Копировать
+                    </button>
+                    <a
+                      class="btn btn-ghost"
+                      href={`/director/${encodeURIComponent(node.match_id)}`}
+                    >
+                      Режиссёр
+                    </a>
                   </div>
+                  <MatchOps matchId={node.match_id} />
                 {:else if node.team_a_id && node.team_b_id}
                   <p class="meta muted">Пара готова — матч создаётся…</p>
                 {:else}
@@ -333,5 +357,29 @@
   .src {
     margin: 0.45rem 0 0;
     font-size: 0.85rem;
+  }
+
+  .match-id-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.55rem 0 0.35rem;
+  }
+
+  .match-id {
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: 0.82rem;
+    word-break: break-all;
+    padding: 0.2rem 0.4rem;
+    background: var(--bg-input);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+  }
+
+  .btn-copy {
+    min-height: 2rem;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.8rem;
   }
 </style>

@@ -58,7 +58,7 @@ describe('watch helpers', () => {
   });
 
   it('humanizes watch errors and scene', () => {
-    expect(humanWatchError('429 too many')).toMatch(/2/);
+    expect(humanWatchError('429 too many')).toMatch(/двое/);
     expect(mediaStatusLabel('waiting_publisher')).toMatch(/картинку/i);
     expect(sceneLabel('ingame')).toBe('Игра');
   });

@@ -18,6 +18,9 @@ public sealed class MatchLiveState
     public bool Paused { get; private set; }
     public bool Completed { get; private set; }
     public string? WinnerSide { get; private set; }
+    public PlayerAllowlist Allowlist { get; } = new();
+    private object[] _players = [];
+    private object? _mvp;
 
     public void Observe(
         int round,
@@ -41,6 +44,34 @@ public sealed class MatchLiveState
         }
     }
 
+    public void ObserveMvp(string? steamId, string name, string reason)
+    {
+        lock (_gate)
+        {
+            var nick = (name ?? "").Trim();
+            if (nick.Length == 0)
+                return;
+            var steam = string.IsNullOrWhiteSpace(steamId) || steamId == "0" ? null : steamId.Trim();
+            _mvp = new { steam_id = steam, name = nick, reason };
+        }
+    }
+
+    public void ClearMvp()
+    {
+        lock (_gate)
+        {
+            _mvp = null;
+        }
+    }
+
+    public void ObservePlayers(IReadOnlyList<object>? players)
+    {
+        lock (_gate)
+        {
+            _players = players is null ? [] : [.. players];
+        }
+    }
+
     public object Snapshot(string matchId, string serverId, int lastSequence)
     {
         lock (_gate)
@@ -57,7 +88,8 @@ public sealed class MatchLiveState
                 loaded = Loaded,
                 completed = Completed,
                 last_sequence = lastSequence,
-                players = Array.Empty<object>(),
+                players = _players,
+                allowlist = new { steam_ids = Allowlist.SteamIds },
             };
         }
     }
@@ -66,7 +98,7 @@ public sealed class MatchLiveState
     {
         lock (_gate)
         {
-            return new { round = Round, phase = Phase };
+            return new { round = Round, phase = Phase, players = _players };
         }
     }
 
@@ -80,6 +112,8 @@ public sealed class MatchLiveState
                 score = new { team_a = ScoreTeamA, team_b = ScoreTeamB },
                 map = Map,
                 winner = WinnerSide,
+                players = _players,
+                mvp = _mvp,
             };
         }
     }

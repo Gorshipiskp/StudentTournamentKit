@@ -116,6 +116,10 @@ public static class GameScoreReader
         return Math.Max(1, scoreA + scoreB + 1);
     }
 
+    /// <summary>
+    /// Display phase: warmup / freeze (закупка) / live.
+    /// FreezePeriod is the buy window (F5 auto cards).
+    /// </summary>
     public static string DisplayPhase(bool atRoundEnd = false)
     {
         if (IsWarmup())
@@ -133,6 +137,6 @@ public static class GameScoreReader
                 return "freeze";
         }
 
-        return atRoundEnd ? "freeze" : "buy";
+        return "live";
     }
 }

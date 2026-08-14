@@ -4,6 +4,149 @@
 
 ---
 
+## 2026-08-14 — TZ015 P5 Docs + GATE
+
+- OWNER-SMOKE ≤10 мин (= §5 ТЗ); ТЗ/индекс **gate_ready**; verify artifacts TZ015 + 0018
+- verify.ps1 Fake **VERIFY OK** (151 pytest + Fake 7 + overlay 26); round_end Fake несёт mvp
+- **стоп** — ждёт @owner smoke → done
+
+## 2026-08-14 — TZ015 P4 Авто-MVP с победой раунда
+
+- `round_end.mvp` опционально; Fake после LoadMatch отдаёт MVP; Bridge 0.3.7 EventRoundMvp → тот же `round_end`
+- Overlay: MVP в том же `round_win` (F3); режиссёр Авто-MVP вкл/выкл и «Скрыть MVP»; lab «Показать MVP»
+- unit live_fx/overlay/Fake + overlay test+build + dashboard build + Bridge Release; **стоп — P5 новый чат**
+
+## 2026-08-14 — TZ015 P3 Режиссёр включает полоску
+
+- Override `player_cards_mode`: скрыть / авто / всегда (F4 скрыть сильнее; F5 авто только buy/freeze)
+- Панель режиссёра и lab: **Карточки игроков** — те же три кнопки
+- Bridge: вне заморозки фаза `live` (авто прячет полоску в раунде)
+- overlay+dashboard build OK; unit mode/visible; **стоп — P4 новый чат**
+
+## 2026-08-14 — TZ015 P2 Состав с сервера
+
+- Bridge 0.3.5: GetSnapshot/heartbeat/round_* заполняют `players[]` с pawn (деньги, nades, HP, Steam, сторона)
+- Platform: сшивка SteamID → ник и фото; нет в составе — ник с сервера + заглушка (F7: пустой список не рисует нули)
+- Alembic 0018 `live_players_json`; overlay unit 5; Bridge tests 9; Fake pytest 5
+- **стоп — P3 новый чат** (тумблеры режиссёра)
+
+## 2026-08-14 — TZ015 P1 Полоска карточек (lab/Fake)
+
+- Overlay: опциональный `player_cards`; полоска внизу `ingame`; пустой состав не рисует пятёрку нулей
+- Lab: «Показать карточки» / «Убрать карточки»; старый snapshot без поля не падает
+- CONTRACT черновик `players[]`; Fake после LoadMatch — 10 мок-игроков
+- overlay test+build OK; Fake pytest 5 passed; **стоп — P2 новый чат** (Bridge pawn)
+
+## 2026-08-14 — TZ014 P5 Docs + GATE
+
+- OWNER-SMOKE ≤10 мин (= §5 ТЗ); ТЗ/индекс **gate_ready**; verify artifacts 0016+0017
+- verify.ps1 Fake **VERIFY OK** (136 pytest + Fake 4 + frontends); сырого RCON в API нет
+- **стоп** — ждёт @owner smoke → done
+
+## 2026-08-14 — TZ014 P4 Честные статусы
+
+- Строка у блока: ещё не отправляли / отправлено / на сервере N / сервер не отвечает (без логов Bridge)
+- Красным: «нет Steam — не пустим»; пустой список — баннер + confirm перед live (F3)
+- unit 16 related; dashboard build OK; **стоп — P5 новый чат**
+
+## 2026-08-14 — TZ014 P3 Старт live и спек
+
+- Сбор SteamID: состав без пустых + extras на матче (JSON, F4 — не сносится сеткой)
+- start-live сам шлёт `SetPlayerAllowlist`, затем LoadMatch; игрок без Steam не в payload
+- MatchOps: «Добавить спека / админа» (парсер TZ013) + **Обновить на сервере**
+- unit 14 related passed; dashboard build OK; **стоп — P4 новый чат**
+
+## 2026-08-14 — TZ014 P2 Bridge кикает чужих
+
+- Один кикер: Bridge. `SetPlayerAllowlist` кладёт набор; `LoadMatch` его **не** сбрасывает
+- Пустой применённый список = никого не пускать (F3). До первой команды — не кикаем (локальный DS)
+- Connect / повтор apply: кик `kickid` на сервере, текст «нет в составе матча» (не RCON из API)
+- Мок-connect: 5 unit; plugin Release build OK; Fake pytest 4 passed; **стоп — P3 новый чат**
+
+## 2026-08-14 — TZ014 P1 Контракт + список в админке
+
+- **Механизм (один):** кик в Bridge на connect. Roster MatchZy не второй кикер (LoadMatch ещё stub; JSON состава — статы, не калитка входа)
+- CONTRACT: `SetPlayerAllowlist` `{ steam_ids }`; Fake ack + `allowlist` в snapshot; пустой список валиден
+- MatchOps блок **«Кто может зайти»**: пустят / нет ID; GET `/join-list`; слово whitelist в UI нет
+- Fake pytest 4 passed; join-list unit 3; dashboard build OK; **стоп — P2 новый чат**
+
+## 2026-08-14 — TZ013 P5 Docs + GATE
+
+- OWNER-SMOKE ≤10 мин (= §5 ТЗ); `.env.example` ключ Steam пустой; ТЗ **gate_ready**
+- verify.ps1 Fake **VERIFY OK** (126 pytest + frontends); починен overlay-тест 429 («двое», не цифра 2)
+- **стоп** — ждёт @owner smoke → done
+
+## 2026-08-14 — TZ013 P4 Статусы и URL для эфира
+
+- Заглушка с буквой ника (GET SVG); подписи «своё фото» / «из Steam» / «нет Steam»
+- `avatar_url` всегда с Platform + `steam_id`; битая картинка → буква, список не падает
+- unit 35 related passed; dashboard build OK; **стоп — P5 новый чат**
+
+## 2026-08-14 — TZ013 P3 Аватар Steam
+
+- Кэш URL GetPlayerSummaries; своё фото не затирается; без ключа / Steam лёг — сохранение ID и своё фото работают
+- Кнопка «Подтянуть из Steam»; `avatar_url` всегда с Platform; vanity `/id/…` резолвится, если ключ есть
+- unit мок HTTP 31 related passed; dashboard build OK; **стоп — P4 новый чат**
+
+## 2026-08-14 — TZ013 P2 Своё фото
+
+- alembic 0014: `avatar_blob` + `avatar_content_type`; POST/DELETE/GET `/api/v1/players/{id}/avatar`
+- Лимит 2 МБ, jpeg/png/webp; без фото GET = 404; «Команды»: превью 56px, Загрузить / Убрать
+- unit avatar 4 passed; dashboard build OK; **стоп — P3 новый чат**
+
+## 2026-08-14 — TZ013 P1 SteamID в составе
+
+- Парсер ID64 + `/profiles/7656…`; vanity `/id/…` — просит ID64 (без Steam API)
+- create/PATCH: нормализация; один SteamID на турнир (409); пустой = черновик
+- «Команды»: поле Steam, статусы «привязан» / «нет»; unit 18 passed; dashboard build OK
+- **стоп — P2 новый чат**
+
+## 2026-08-14 — Ранбуки TZ013–015 (вертикали)
+
+- Переписаны по prompt-runbook: 1 P = срез UI+данные; последний P = GATE
+- M=5 у всех трёх; NEW-CHAT = копипаст P1
+- **стоп** — исполнение с TZ013 P1
+
+## 2026-08-14 — ТЗ 013–015 (состав / вайтлист / HUD)
+
+- [013 SteamID+аватар](../../tasks/013_PLAYER-IDENTITY.md) · [014 вайтлист](../../tasks/014_SERVER-ALLOWLIST.md) · [015 карточки+MVP](../../tasks/015_PLAYER-HUD.md)
+- Ранбуки + NEW-CHAT в notes; очередь: сначала 013
+- **стоп** — исполнение с нового чата P1 TZ013
+
+## 2026-08-14 — TZ012 P5 Docs + GATE
+
+- README desk + scripts/README; TZ012-OWNER-SMOKE ≤10 мин (= §5 ТЗ)
+- ТЗ/индекс → **gate_ready**; verify.ps1 не затронут
+- **стоп** — ждёт @owner smoke → done
+
+## 2026-08-14 — TZ012 P4 Polish
+
+- Пульс статусов; «Поднять базовый стек»; copy URL + toast; `?match=` + sync query
+- Две колонки ≥1100px; микро-анимации карточек/live-dot
+- **стоп — P5 новый чат**
+
+## 2026-08-14 — TZ012 P3 Match block
+
+- MatchPanel: ID + localStorage, create/verify через Desk→Platform proxy
+- Ссылки overlay/director/lab/judge; «Открыть всё»; Live CS2 окно
+- **стоп — P4 новый чат**
+
+## 2026-08-14 — TZ012 P2 Desk UI
+
+- Vite+Svelte :5199, ui-tokens; карточки Start/Stop/Open; proxy → :7199
+- `scripts/dev-desk.ps1`; build OK; **стоп — P3 новый чат**
+
+## 2026-08-14 — TZ012 P1 Desk API
+
+- `apps/dev-desk` FastAPI 127.0.0.1:7199; registry PID; start/stop api/vite/mediamtx
+- `scripts/dev-desk-api.ps1`; smoke judge start→port→stop; unit 4 passed
+- **стоп — P2 новый чат**
+
+## 2026-08-14 — TZ012 P0 Dev Desk plan
+
+- ТЗ [012_DEV-DESK](../../tasks/012_DEV-DESK.md) + ранбук M=5 + NEW-CHAT
+- Панель: блок без match ID + блок матча; стиль ui-tokens; оркестрация скриптов
+
 ## 2026-08-13 — Overlay lab panel
 
 - `/overlay-lab`: ручной вызов FX/сцен/счёта; опционально push на матч

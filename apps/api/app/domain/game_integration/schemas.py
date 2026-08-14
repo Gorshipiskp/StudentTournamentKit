@@ -31,6 +31,7 @@ CommandType = Literal[
     "ResumeMatch",
     "ForfeitMatch",
     "GetSnapshot",
+    "SetPlayerAllowlist",
 ]
 
 CommandAckStatus = Literal["accepted", "confirmed", "failed", "duplicate"]

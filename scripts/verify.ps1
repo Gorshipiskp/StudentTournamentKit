@@ -80,11 +80,25 @@ $required = @(
   "workers/developer/notes/TZ011-PROMPT-RUNBOOK.md",
   "workers/developer/notes/TZ011-OWNER-SMOKE.md",
   "workers/developer/notes/TZ011-SPIKE.md",
+  "workers/developer/notes/TZ013-PROMPT-RUNBOOK.md",
+  "workers/developer/notes/TZ013-OWNER-SMOKE.md",
+  "workers/developer/notes/TZ014-PROMPT-RUNBOOK.md",
+  "workers/developer/notes/TZ014-OWNER-SMOKE.md",
+  "workers/developer/notes/TZ015-PROMPT-RUNBOOK.md",
+  "workers/developer/notes/TZ015-OWNER-SMOKE.md",
   "tasks/008_LIVE-WEBRTC.md",
   "tasks/009_LIVE-CS2-LOCAL.md",
   "tasks/011_OBS-WHIP.md",
+  "tasks/013_PLAYER-IDENTITY.md",
+  "tasks/014_SERVER-ALLOWLIST.md",
+  "tasks/015_PLAYER-HUD.md",
   "apps/api/alembic/versions/0012_tournament_branding.py",
-  "apps/api/alembic/versions/0013_match_audit_log.py"
+  "apps/api/alembic/versions/0013_match_audit_log.py",
+  "apps/api/alembic/versions/0014_player_avatar.py",
+  "apps/api/alembic/versions/0015_player_steam_avatar.py",
+  "apps/api/alembic/versions/0016_match_allowlist_extra.py",
+  "apps/api/alembic/versions/0017_match_allowlist_status.py",
+  "apps/api/alembic/versions/0018_match_live_players.py"
 )
 foreach ($rel in $required) {
   $p = Join-Path $Root $rel
@@ -249,10 +263,10 @@ finally {
 Write-Host "OK director-agent"
 
 Write-Host ""
-Write-Host "[7/7] alembic artifacts (0013 audit + 0012 branding)" -ForegroundColor Cyan
-$mig = Join-Path $Root "apps/api/alembic/versions/0013_match_audit_log.py"
+Write-Host "[7/7] alembic artifacts (0018 live players + prior)" -ForegroundColor Cyan
+$mig = Join-Path $Root "apps/api/alembic/versions/0018_match_live_players.py"
 if (-not (Test-Path $mig)) {
-  throw "missing alembic 0013_match_audit_log"
+  throw "missing alembic 0018_match_live_players"
 }
 $migBrand = Join-Path $Root "apps/api/alembic/versions/0012_tournament_branding.py"
 if (-not (Test-Path $migBrand)) {
@@ -262,6 +276,9 @@ Write-Host "OK migrations artifact"
 
 Write-Host ""
 Write-Host "VERIFY OK - TZ010 Production Ready (Fake CI; live OBS/CS2/WHIP not required)" -ForegroundColor Green
+Write-Host "TZ015 player HUD = gate_ready; @owner: TZ015-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
+Write-Host "TZ014 server allowlist = gate_ready; @owner: TZ014-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
+Write-Host "TZ013 player identity = gate_ready; @owner: TZ013-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
 Write-Host "production_ready = gate_ready; @owner: TZ010-OWNER-SMOKE.md -> production_ready=done" -ForegroundColor Yellow
 Write-Host "Also open: TZ011 live_whip / TZ009 live_cs2_local; TL: Twitch or BestTvGU" -ForegroundColor Yellow
 exit 0

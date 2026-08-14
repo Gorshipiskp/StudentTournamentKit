@@ -4,12 +4,17 @@
     createPlayer,
     createTeam,
     deletePlayer,
+    deletePlayerAvatar,
     deleteTeam,
     getOrganizerToken,
     getTournament,
     listTeams,
+    patchPlayer,
     patchTeam,
+    pullPlayerSteamAvatar,
     setOrganizerToken,
+    uploadPlayerAvatar,
+    type PlayerPublic,
     type TeamPublic,
     type TournamentPublic,
   } from './api';
@@ -28,9 +33,14 @@
   let newTeamName = $state('');
   let newTeamTag = $state('');
   let playerDraft = $state<Record<string, string>>({});
+  let playerSteamDraft = $state<Record<string, string>>({});
+  let steamEdit = $state<Record<string, string>>({});
   let editingId = $state<string | null>(null);
   let editName = $state('');
   let teamNameInput = $state<HTMLInputElement | null>(null);
+  let avatarInput = $state<HTMLInputElement | null>(null);
+  let avatarPlayerId = $state<string | null>(null);
+  let brokenAvatars = $state<Record<string, boolean>>({});
 
   let confirmOpen = $state(false);
   let confirmTitle = $state('');
@@ -54,6 +64,7 @@
       tournament = await getTournament(tournamentId);
       const res = await listTeams(tournamentId);
       teams = res.items;
+      brokenAvatars = {};
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       if (text.startsWith('401')) {
@@ -132,11 +143,110 @@
   async function onAddPlayer(team: TeamPublic) {
     const nick = (playerDraft[team.id] || '').trim();
     if (!nick) return;
+    const steam = (playerSteamDraft[team.id] || '').trim();
     busy = true;
     try {
-      await createPlayer(tournamentId, team.id, { nickname: nick });
+      await createPlayer(tournamentId, team.id, {
+        nickname: nick,
+        steam_id: steam || null,
+      });
       playerDraft = { ...playerDraft, [team.id]: '' };
+      playerSteamDraft = { ...playerSteamDraft, [team.id]: '' };
       toastOk('Игрок добавлен');
+      await reload();
+    } catch (err) {
+      toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function steamField(player: PlayerPublic): string {
+    return steamEdit[player.id] ?? player.steam_id ?? '';
+  }
+
+  async function onSaveSteam(team: TeamPublic, player: PlayerPublic) {
+    const value = steamField(player).trim();
+    if (value === (player.steam_id || '')) return;
+    busy = true;
+    try {
+      await patchPlayer(tournamentId, team.id, player.id, { steam_id: value });
+      const next = { ...steamEdit };
+      delete next[player.id];
+      steamEdit = next;
+      toastOk(value ? 'Steam сохранён' : 'Steam снят');
+      await reload();
+    } catch (err) {
+      toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function playerAvatarSrc(player: PlayerPublic): string {
+    if (player.avatar_url) return player.avatar_url;
+    const v = player.avatar_version || 'stub';
+    return `/api/v1/players/${encodeURIComponent(player.id)}/avatar?v=${encodeURIComponent(v)}`;
+  }
+
+  function nickInitial(nick: string): string {
+    const t = nick.trim();
+    return t ? t[0].toUpperCase() : '?';
+  }
+
+  function avatarCaption(player: PlayerPublic): string {
+    if (player.avatar_source === 'upload' || player.has_own_avatar) return 'своё фото';
+    if (player.avatar_source === 'steam' || player.has_steam_avatar) return 'из Steam';
+    return 'нет Steam';
+  }
+
+  function markAvatarBroken(playerId: string) {
+    if (brokenAvatars[playerId]) return;
+    brokenAvatars = { ...brokenAvatars, [playerId]: true };
+  }
+
+  function pickAvatar(player: PlayerPublic) {
+    avatarPlayerId = player.id;
+    avatarInput?.click();
+  }
+
+  async function onAvatarFile(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    const pid = avatarPlayerId;
+    input.value = '';
+    avatarPlayerId = null;
+    if (!file || !pid) return;
+    busy = true;
+    try {
+      await uploadPlayerAvatar(pid, file);
+      toastOk('Фото загружено');
+      await reload();
+    } catch (err) {
+      toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onRemoveAvatar(player: PlayerPublic) {
+    busy = true;
+    try {
+      await deletePlayerAvatar(player.id);
+      toastOk('Фото убрано');
+      await reload();
+    } catch (err) {
+      toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onPullSteam(player: PlayerPublic) {
+    busy = true;
+    try {
+      await pullPlayerSteamAvatar(player.id);
+      toastOk(player.has_own_avatar ? 'Аватар Steam сохранён, своё фото остаётся сверху' : 'Аватар из Steam');
       await reload();
     } catch (err) {
       toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
@@ -251,7 +361,78 @@
       <ul class="players">
         {#each team.players as p (p.id)}
           <li>
-            <span>{p.nickname}{#if p.is_coach} <em class="muted">(тренер)</em>{/if}</span>
+            <div class="player-face">
+              {#if brokenAvatars[p.id]}
+                <span class="avatar avatar-stub" aria-hidden="true">{nickInitial(p.nickname)}</span>
+              {:else}
+                <img
+                  class="avatar"
+                  src={playerAvatarSrc(p)}
+                  alt=""
+                  onerror={() => markAvatarBroken(p.id)}
+                />
+              {/if}
+              <span class="avatar-cap">{avatarCaption(p)}</span>
+            </div>
+            <div class="player-meta">
+              <div class="player-name">
+                <span>{p.nickname}{#if p.is_coach} <em class="muted">(тренер)</em>{/if}</span>
+                {#if p.steam_id}
+                  <span class="badge badge-live">привязан</span>
+                {:else}
+                  <span class="badge badge-draft">нет</span>
+                {/if}
+              </div>
+              {#if p.steam_id}
+                <code class="steam-id">{p.steam_id}</code>
+              {:else}
+                <span class="muted steam-hint">на сервер и эфир как личность не привязан</span>
+              {/if}
+              <div class="photo-actions">
+                <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => pickAvatar(p)}
+                  >Загрузить фото</button
+                >
+                {#if p.has_own_avatar}
+                  <button
+                    type="button"
+                    class="btn btn-ghost"
+                    disabled={busy}
+                    onclick={() => void onRemoveAvatar(p)}>Убрать фото</button
+                  >
+                {/if}
+                {#if p.steam_id}
+                  <button
+                    type="button"
+                    class="btn btn-ghost"
+                    disabled={busy}
+                    onclick={() => void onPullSteam(p)}>Подтянуть из Steam</button
+                  >
+                {/if}
+              </div>
+              <form
+                class="form row steam-row"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  void onSaveSteam(team, p);
+                }}
+              >
+                <label class="field grow">
+                  Steam
+                  <input
+                    value={steamField(p)}
+                    oninput={(e) => {
+                      steamEdit = {
+                        ...steamEdit,
+                        [p.id]: (e.currentTarget as HTMLInputElement).value,
+                      };
+                    }}
+                    placeholder="ID64 или ссылка на профиль"
+                    autocomplete="off"
+                  />
+                </label>
+                <button type="submit" class="btn btn-ghost" disabled={busy}>Сохранить Steam</button>
+              </form>
+            </div>
             <button
               type="button"
               class="btn btn-ghost"
@@ -284,6 +465,20 @@
             placeholder="nickname"
           />
         </label>
+        <label class="field grow">
+          Steam
+          <input
+            value={playerSteamDraft[team.id] || ''}
+            oninput={(e) => {
+              playerSteamDraft = {
+                ...playerSteamDraft,
+                [team.id]: (e.currentTarget as HTMLInputElement).value,
+              };
+            }}
+            placeholder="ID64 или ссылка на профиль"
+            autocomplete="off"
+          />
+        </label>
         <button type="submit" class="btn btn-primary" disabled={busy}>Добавить игрока</button>
       </form>
     </section>
@@ -304,6 +499,14 @@
     }}
   />
 </AdminShell>
+
+<input
+  bind:this={avatarInput}
+  class="file-hidden"
+  type="file"
+  accept="image/png,image/jpeg,image/webp"
+  onchange={onAvatarFile}
+/>
 
 <style>
   .prog {
@@ -378,14 +581,83 @@
   .players li {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
-    padding: 0.45rem 0;
+    padding: 0.65rem 0;
     border-top: 1px solid var(--border);
     min-height: var(--touch);
   }
   .players .empty {
     border-top: none;
+  }
+  .player-face {
+    flex: 0 0 auto;
+    padding-top: 0.1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    width: 56px;
+  }
+  .avatar {
+    display: block;
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+  }
+  .avatar-stub {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-display, inherit);
+    font-weight: 600;
+    font-size: 1.25rem;
+    color: var(--text-muted);
+    background: var(--bg-input);
+  }
+  .avatar-cap {
+    font-size: 0.68rem;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .player-meta {
+    flex: 1 1 14rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .player-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .photo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .file-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .steam-id {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+  .steam-hint {
+    font-size: 0.82rem;
+  }
+  .steam-row {
+    margin-top: 0.15rem;
   }
   em {
     font-style: normal;

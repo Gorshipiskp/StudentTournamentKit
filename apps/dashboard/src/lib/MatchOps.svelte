@@ -3,10 +3,15 @@
     createStaffLinks,
     fetchWhipPublish,
     getMatchHealth,
+    getMatchJoinList,
+    addMatchJoinExtra,
+    applyMatchJoinList,
     getMatchPublic,
     startMatch,
     startMatchLive,
     syncMatchScoreboard,
+    type JoinListItem,
+    type JoinListServer,
     type StaffLinks,
     type WhipPublishCredentials,
   } from './api';
@@ -25,6 +30,10 @@
   let scoreA = $state('0');
   let scoreB = $state('0');
   let roundNo = $state('0');
+  let joinItems = $state<JoinListItem[]>([]);
+  let joinError = $state<string | null>(null);
+  let joinServer = $state<JoinListServer | null>(null);
+  let extraSteam = $state('');
 
   $effect(() => {
     void refreshStatus(matchId);
@@ -55,6 +64,78 @@
       roundNo = String(m.round ?? 0);
     } catch {
       status = '?';
+    }
+    void refreshJoinList(id);
+  }
+
+  async function refreshJoinList(id: string) {
+    try {
+      const data = await getMatchJoinList(id);
+      joinItems = data.items;
+      joinServer = data.server ?? null;
+      joinError = null;
+    } catch {
+      joinItems = [];
+      joinServer = {
+        kind: 'error',
+        text: 'Сервер не отвечает',
+        count: null,
+        error: 'Список не загрузился',
+      };
+      joinError = 'Список не загрузился';
+    }
+  }
+
+  async function onAddExtra() {
+    const raw = extraSteam.trim();
+    if (!raw) {
+      toastErr('Вставьте SteamID или ссылку на профиль');
+      return;
+    }
+    busy = true;
+    try {
+      const data = await addMatchJoinExtra(matchId, raw);
+      joinItems = data.items;
+      joinServer = data.server ?? joinServer;
+      joinError = null;
+      extraSteam = '';
+      toastOk('Спек добавлен в список');
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onApplyJoinList() {
+    busy = true;
+    try {
+      const res = await applyMatchJoinList(matchId);
+      if (res.server) joinServer = res.server;
+      if (res.ack_status === 'confirmed') {
+        toastOk(res.server?.text || `На сервере ${res.count} человек`);
+      } else if (res.ack_status === 'accepted') {
+        toastOk('Отправлено, сервер ещё не подтвердил');
+      } else {
+        joinServer = res.server ?? {
+          kind: 'error',
+          text: 'Сервер не отвечает',
+          count: res.count,
+          error: res.error,
+        };
+        toastErr(res.error || 'Сервер не отвечает');
+      }
+    } catch (e) {
+      const msg = humanApiError(e instanceof Error ? e.message : String(e));
+      joinServer = {
+        kind: 'error',
+        text: 'Сервер не отвечает',
+        count: null,
+        error: msg,
+      };
+      toastErr(msg);
+    } finally {
+      busy = false;
     }
   }
 
@@ -101,6 +182,13 @@
   }
 
   async function onStartLive() {
+    const allowed = joinItems.filter((i) => i.allowed).length;
+    if (allowed === 0) {
+      const go = window.confirm(
+        'Никого с Steam ID нет — сервер никого не пустит. Запустить матч всё равно?',
+      );
+      if (!go) return;
+    }
     busy = true;
     liveNote = null;
     try {
@@ -203,6 +291,15 @@
   <div class="ops-head">
     <h3 class="display">Запуск</h3>
     <span class="badge {statusBadge(status)}">{statusLabel(status)}</span>
+    <code class="mid" title="Match ID">{matchId}</code>
+    <button
+      type="button"
+      class="btn btn-ghost refresh"
+      disabled={busy}
+      onclick={() => void copy('mid', matchId)}
+    >
+      {copied === 'mid' ? 'Скопировано' : 'Копировать ID'}
+    </button>
     <button type="button" class="btn btn-ghost refresh" disabled={busy} onclick={() => refreshStatus(matchId)}
       >Обновить</button
     >
@@ -222,6 +319,66 @@
       {whip ? 'Обновить OBS' : 'Данные для OBS'}
     </button>
     <a class="btn btn-ghost" href={`/director/${encodeURIComponent(matchId)}`}>Режиссёр</a>
+  </div>
+
+  <div class="join-list">
+    <h4 class="display">Кто может зайти</h4>
+    <p class="hint muted">
+      На сервер пускаем только игроков с Steam ID. Без Steam в матч не войдут.
+    </p>
+    {#if !joinError && !joinItems.some((p) => p.allowed)}
+      <p class="join-warn">
+        Никого с Steam ID нет — если запустить матч, сервер никого не пустит.
+      </p>
+    {/if}
+    {#if joinError}
+      <p class="hint muted">{joinError}</p>
+    {:else if joinItems.length === 0}
+      <p class="hint muted">Состав на слоте сетки ещё пуст.</p>
+    {:else}
+      <ul class="join-rows">
+        {#each joinItems as p (p.player_id)}
+          <li>
+            <span class="nick">{p.nickname}</span>
+            {#if p.team_name}
+              <span class="muted team">{p.team_name}</span>
+            {/if}
+            {#if p.allowed}
+              <span class="badge badge-live">пустят</span>
+            {:else}
+              <span class="badge deny">{p.reason || 'нет Steam — не пустим'}</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <div class="score-row">
+      <label class="field extra-field">
+        Добавить спека / админа
+        <input
+          bind:value={extraSteam}
+          placeholder="SteamID64 или ссылка /profiles/…"
+        />
+      </label>
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={onAddExtra}>
+        Добавить
+      </button>
+      <button type="button" class="btn btn-primary" disabled={busy} onclick={onApplyJoinList}>
+        Обновить на сервере
+      </button>
+    </div>
+    <p
+      class="join-status"
+      class:ok={joinServer?.kind === 'ok'}
+      class:sent={joinServer?.kind === 'sent'}
+      class:bad={joinServer?.kind === 'error'}
+      role="status"
+    >
+      {joinServer?.text ?? 'На сервер ещё не отправляли'}
+      {#if joinServer?.kind === 'error' && joinServer.error}
+        <span class="muted"> {joinServer.error}</span>
+      {/if}
+    </p>
   </div>
 
   <div class="score-sync">
@@ -379,6 +536,16 @@
     margin: 0;
     font-size: 1.05rem;
   }
+  .mid {
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: 0.78rem;
+    word-break: break-all;
+    max-width: 100%;
+    padding: 0.15rem 0.4rem;
+    background: var(--bg-input);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+  }
   h4 {
     margin: 0.85rem 0 0.35rem;
     font-size: 0.98rem;
@@ -398,6 +565,67 @@
     margin-top: 0.85rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border);
+  }
+  .join-list {
+    margin-top: 0.85rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .join-rows {
+    list-style: none;
+    margin: 0.45rem 0 0;
+    padding: 0;
+  }
+  .join-rows li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.65rem;
+    align-items: center;
+    padding: 0.4rem 0;
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .join-rows li:first-child {
+    border-top: none;
+  }
+  .join-rows .nick {
+    font-weight: 600;
+  }
+  .join-rows .team {
+    font-size: 0.85rem;
+  }
+  .join-rows .deny {
+    color: var(--danger);
+    background: var(--danger-muted, color-mix(in srgb, var(--danger) 12%, transparent));
+    border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+  }
+  .join-warn {
+    margin: 0.4rem 0 0;
+    font-size: 0.88rem;
+    line-height: 1.4;
+    color: var(--danger);
+  }
+  .join-status {
+    margin: 0.55rem 0 0;
+    font-size: 0.88rem;
+    line-height: 1.4;
+  }
+  .join-status.ok {
+    color: var(--ok);
+  }
+  .join-status.sent {
+    color: var(--text);
+  }
+  .join-status.bad {
+    color: var(--danger);
+  }
+  .join-list .extra-field {
+    min-width: 16rem;
+    flex: 1 1 16rem;
+  }
+  .join-list .extra-field input {
+    width: 100%;
+    min-width: 16rem;
   }
   .score-row {
     display: flex;

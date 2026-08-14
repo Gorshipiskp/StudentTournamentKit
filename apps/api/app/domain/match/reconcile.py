@@ -10,6 +10,7 @@ from app.domain.match.entities import (
     MATCH_LIVE,
     Match,
 )
+from app.domain.match.live_players import apply_live_players
 
 
 def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]:
@@ -79,6 +80,9 @@ def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]
     if match.reconcile_needed:
         match.reconcile_needed = False
         changed.append("reconcile_needed_cleared")
+
+    if apply_live_players(match, snapshot.get("players")):
+        changed.append("players")
 
     if changed:
         match.version += 1

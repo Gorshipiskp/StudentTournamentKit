@@ -6,8 +6,9 @@ namespace STK.Bridge;
 
 /// <summary>
 /// HTTP command listener stub — CONTRACT §4 (POST /v1/commands).
-/// Whitelist: LoadMatch, PauseMatch, ResumeMatch, ForfeitMatch, GetSnapshot.
-/// Real CS2 side-effects (mp_pause_match / MatchZy) — TODO, not invented here.
+/// Allowed types: LoadMatch, PauseMatch, ResumeMatch, ForfeitMatch, GetSnapshot, SetPlayerAllowlist.
+/// Real CS2 side-effects for Pause/Load/Forfeit still stub. SetPlayerAllowlist stores the set;
+/// kick on connect lives in the plugin (not raw RCON from Platform).
 /// </summary>
 public sealed class CommandListener : IAsyncDisposable
 {
@@ -18,6 +19,7 @@ public sealed class CommandListener : IAsyncDisposable
         "ResumeMatch",
         "ForfeitMatch",
         "GetSnapshot",
+        "SetPlayerAllowlist",
     };
 
     private readonly StkBridgeConfig _config;
@@ -27,6 +29,9 @@ public sealed class CommandListener : IAsyncDisposable
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _loop;
+
+    /// <summary>Fired after a successful SetPlayerAllowlist (plugin kicks who is already in).</summary>
+    public Action? AfterAllowlistApplied { get; set; }
 
     public CommandListener(StkBridgeConfig config, SequenceCounter sequence, MatchLiveState live)
     {
@@ -152,23 +157,61 @@ public sealed class CommandListener : IAsyncDisposable
                     return;
                 }
 
-                // Stub apply: no RCON / MatchZy yet — ack confirmed for GetSnapshot/shape tests
-                object? result = type == "GetSnapshot"
-                    ? new { snapshot = BuildStubSnapshot() }
-                    : new { stub = true, applied = false, note = "CS2 side-effect not wired (skeleton)" };
+                // LoadMatch must not clear the allowlist (P2 / F3).
+                object? result;
+                string status = "confirmed";
+                string? error = null;
+                if (type == "GetSnapshot")
+                {
+                    result = new { snapshot = BuildStubSnapshot() };
+                }
+                else if (type == "SetPlayerAllowlist")
+                {
+                    if (!TryReadSteamIds(root, out var ids, out error))
+                    {
+                        status = "failed";
+                        result = null;
+                    }
+                    else
+                    {
+                        var stored = _live.Allowlist.Replace(ids);
+                        result = new { steam_ids = stored, count = stored.Count };
+                    }
+                }
+                else if (type == "LoadMatch")
+                {
+                    result = new
+                    {
+                        stub = true,
+                        applied = false,
+                        note = "CS2 side-effect not wired (skeleton)",
+                        allowlist_preserved = true,
+                    };
+                }
+                else
+                {
+                    result = new { stub = true, applied = false, note = "CS2 side-effect not wired (skeleton)" };
+                }
 
-                var resultJson = JsonSerializer.SerializeToElement(result);
+                JsonElement resultJson;
+                if (result is null)
+                    resultJson = JsonDocument.Parse("null").RootElement.Clone();
+                else
+                    resultJson = JsonSerializer.SerializeToElement(result);
                 _acks[commandId] = resultJson;
 
                 await WriteJsonAsync(ctx.Response, 200, new
                 {
                     command_id = commandId,
                     type,
-                    status = "confirmed",
+                    status,
                     timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                    error = (string?)null,
+                    error,
                     result,
                 }).ConfigureAwait(false);
+
+                if (status == "confirmed" && type == "SetPlayerAllowlist")
+                    AfterAllowlistApplied?.Invoke();
                 return;
             }
 
@@ -195,7 +238,46 @@ public sealed class CommandListener : IAsyncDisposable
         var phase = GameScoreReader.DisplayPhase();
         var round = GameScoreReader.DisplayRound(scoreA, scoreB);
         _live.Observe(round, scoreA, scoreB, phase, map);
+        try
+        {
+            _live.ObservePlayers(GamePlayerReader.Read());
+        }
+        catch
+        {
+            // keep last roster
+        }
         return _live.Snapshot(_config.MatchId, _config.ServerId, _sequence.Current);
+    }
+
+    private static bool TryReadSteamIds(JsonElement root, out List<string> ids, out string? error)
+    {
+        ids = [];
+        error = null;
+        if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
+        {
+            error = "steam_ids must be a list";
+            return false;
+        }
+
+        if (!payload.TryGetProperty("steam_ids", out var el) || el.ValueKind != JsonValueKind.Array)
+        {
+            error = "steam_ids must be a list";
+            return false;
+        }
+
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                error = "steam_ids must be strings";
+                ids = [];
+                return false;
+            }
+
+            ids.Add(item.GetString() ?? "");
+        }
+
+        return true;
     }
 
     private static async Task WriteJsonAsync(HttpListenerResponse response, int code, object payload)

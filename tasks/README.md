@@ -13,5 +13,9 @@
 | 009 | [009_LIVE-CS2-LOCAL.md](009_LIVE-CS2-LOCAL.md) | Live CS2 Local (DS + Bridge) | **gate_ready** |
 | 010 | [010_PRODUCTION-READY.md](010_PRODUCTION-READY.md) | Production Ready | **gate_ready** (ждёт @owner smoke) |
 | 011 | [011_OBS-WHIP.md](011_OBS-WHIP.md) | OBS WHIP → MediaMTX → WHEP | **gate_ready** |
+| 012 | [012_DEV-DESK.md](012_DEV-DESK.md) | Dev Desk — единая панель запусков | **gate_ready** |
+| 013 | [013_PLAYER-IDENTITY.md](013_PLAYER-IDENTITY.md) | Игрок: SteamID и аватар | **gate_ready** |
+| 014 | [014_SERVER-ALLOWLIST.md](014_SERVER-ALLOWLIST.md) | Вайтлист CS2-сервера из админки | **gate_ready** |
+| 015 | [015_PLAYER-HUD.md](015_PLAYER-HUD.md) | Карточки игроков + авто-MVP | **gate_ready** |
 
 **Ранбуки:** `workers/developer/notes/TZNNN-PROMPT-RUNBOOK.md`

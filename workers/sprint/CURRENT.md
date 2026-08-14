@@ -35,13 +35,34 @@
 | owner | TZ009-OWNER-SMOKE → live_cs2_local=done | gate_ready | **ready** |
 | owner | TZ007 Alpha Fake smoke (если open) | — | ready |
 | team-lead | После live_whip / live_cs2_local: Twitch или TZ010 | owner smoke | pending |
-| devops | VPS CS2 / MediaMTX ICE только по запросу | owner | pending |
+| developer | TZ013 SteamID + аватар игрока | P5 GATE | **done** (gate_ready; ждёт owner smoke) |
+| developer | TZ014 Вайтлист CS2 | TZ013 | **done** (gate_ready; ждёт owner smoke) |
+| developer | TZ015 Карточки + авто-MVP | TZ013 | **done** (gate_ready; ждёт owner smoke) |
 
 ---
 
 ## Журнал (новые сверху)
 
 ```text
+2026-08-14 developer: TZ015 P5 gate_ready — OWNER-SMOKE + VERIFY OK Fake; @owner smoke → done
+2026-08-14 developer: TZ015 P4 done — авто-MVP вместе с round_win; дальше P5 GATE (новый чат)
+2026-08-14 developer: TZ015 P3 done — режиссёр Скрыть/Авто/Всегда; дальше P4 авто-MVP (новый чат)
+2026-08-14 developer: TZ015 P2 done — Bridge players[] + сшивка Steam на overlay; дальше P3 режиссёр (новый чат)
+2026-08-14 developer: TZ015 P1 done — полоска карточек overlay+lab мок; Fake players после LoadMatch; дальше P2 Bridge (новый чат)
+2026-08-14 developer: TZ014 P5 gate_ready — OWNER-SMOKE + VERIFY OK Fake; @owner smoke → done
+2026-08-14 developer: TZ014 P4 done — статусы apply + красным без Steam + warn пустого live; дальше P5 GATE (новый чат)
+2026-08-14 developer: TZ014 P3 done — start-live шлёт список + спек + «Обновить на сервере»; дальше P4 статусы (новый чат)
+2026-08-14 developer: TZ014 P2 done — Bridge кикает чужих («нет в составе матча»); дальше P3 start-live+спек (новый чат)
+2026-08-14 developer: TZ014 P1 done — SetPlayerAllowlist + Fake + «Кто может зайти»; дальше P2 Bridge kick (новый чат)
+2026-08-14 developer: TZ013 P5 gate_ready — OWNER-SMOKE + VERIFY OK Fake; @owner smoke → done
+2026-08-14 developer: TZ013 P4 done — заглушка+подписи+avatar_url Platform; дальше P5 GATE (новый чат)
+2026-08-14 developer: TZ013 P3 done — Steam avatar cache+кнопка; своё фото важнее; дальше P4 статусы (новый чат)
+2026-08-14 developer: TZ013 P2 done — своё фото BLOB+GET+превью в Командах; дальше P3 Steam (новый чат)
+2026-08-14 developer: TZ013 P1 done — SteamID парсер+уникальность+поле в Командах; дальше P2 фото (новый чат)
+2026-08-14 developer: ТЗ 013–015 ready — Steam/аватар, вайтлист сервера, карточки+MVP; старт с TZ013 P1
+2026-08-14 developer: TZ012 P5 done — docs/OWNER-SMOKE; gate_ready; @owner smoke → done
+2026-08-14 developer: TZ012 P4 done — polish/pulse/copy/?match=/stack preset; дальше P5 docs/GATE (новый чат)
+2026-08-14 developer: TZ012 P3 done — MatchPanel + platform proxy + live-cs2; дальше P4 polish (новый чат)
 2026-08-12 developer: Admin UI simplify — action-first; mobile stepper; MatchOps compact; build OK
 2026-08-12 developer: TZ010 P6 gate_ready — VERIFY OK Fake; @owner TZ010-OWNER-SMOKE → production_ready=done; TL Twitch/BestTvGU
 2026-08-12 developer: TZ010 P5 done — OWNER-SMOKE draft + 2nd tournament checklist; дальше P6 verify/GATE (новый чат)

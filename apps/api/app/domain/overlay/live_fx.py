@@ -100,3 +100,75 @@ def build_live_fx(
         fx["has_kit"] = bool(payload.get("has_kit"))
 
     return fx
+
+
+MVP_FX_KEYS = ("mvp_name", "mvp_avatar_url", "mvp_reason", "mvp_steam_id")
+
+
+def auto_mvp_enabled(overrides: dict[str, Any] | None) -> bool:
+    if not overrides or "auto_mvp" not in overrides:
+        return True
+    return bool(overrides["auto_mvp"])
+
+
+def strip_mvp_fields(fx: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Remove MVP chrome only. Never clears round_win (F3)."""
+    if not isinstance(fx, dict):
+        return fx
+    out = dict(fx)
+    for key in MVP_FX_KEYS:
+        out.pop(key, None)
+    return out
+
+
+def attach_mvp_fields(
+    fx: dict[str, Any],
+    mvp: Any,
+    *,
+    by_steam: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Add mvp_* onto an existing round_win. Kind/label/seq stay put (F3)."""
+    if fx.get("kind") != "round_win":
+        return fx
+    if not isinstance(mvp, dict):
+        return fx
+    server_name = str(mvp.get("name") or "").strip()
+    steam_raw = mvp.get("steam_id")
+    steam = str(steam_raw).strip() if steam_raw not in (None, "") else None
+    if steam == "0":
+        steam = None
+    platform = (by_steam or {}).get(steam) if steam else None
+    if platform is not None and hasattr(platform, "to_public_dict"):
+        pub = platform.to_public_dict()
+        nick = str(pub.get("nickname") or server_name).strip() or server_name
+        avatar = pub.get("avatar_url")
+    else:
+        nick = server_name
+        avatar = None
+    if not nick:
+        return fx
+    reason_raw = mvp.get("reason")
+    if isinstance(reason_raw, str) and reason_raw.strip():
+        reason = reason_raw.strip()
+    else:
+        reason = "Лучший в раунде"
+    out = dict(fx)
+    out["mvp_name"] = nick
+    out["mvp_avatar_url"] = avatar if isinstance(avatar, str) and avatar else None
+    out["mvp_reason"] = reason
+    out["mvp_steam_id"] = steam
+    return out
+
+
+def prepare_round_win_mvp(
+    fx: dict[str, Any] | None,
+    payload: dict[str, Any] | None,
+    *,
+    auto_mvp: bool,
+    by_steam: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if fx is None:
+        return None
+    if not auto_mvp:
+        return strip_mvp_fields(fx)
+    return attach_mvp_fields(fx, (payload or {}).get("mvp"), by_steam=by_steam)

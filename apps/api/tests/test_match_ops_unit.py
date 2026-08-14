@@ -205,11 +205,50 @@ def test_start_match_live_with_assigned_server() -> None:
     assert result["bridge_config"]["MatchId"] == "m_live_ok"
     assert result["bridge_config"]["ServerId"] == "srv_local"
     assert result["load_match"]["ack_status"] == "confirmed"
+    assert result["allowlist"]["ack_status"] == "confirmed"
+    assert result["allowlist"]["steam_ids"] == []
     # Fake path still intact
     m2 = create_match(uow, tournament_id=tid, match_id="m_fake_still")
     fake = start_match_fake(uow, match_id=m2.id)
     assert fake["mode"] == "fake"
     assert uow.matches.get(m2.id).game_server_id == "srv_fake"
+
+
+def test_start_match_live_sends_allowlist_before_load() -> None:
+    from app.application.commands.game_server_registry import (
+        assign_server_to_match,
+        create_game_server,
+    )
+    from app.application.commands.get_match_join_list import add_allowlist_extra
+    from app.application.commands.start_match import start_match_live
+    from app.infrastructure.adapters.cs2.command_client import CommandAck
+
+    calls: list[dict] = []
+
+    class Rec:
+        def send(self, **kwargs):  # type: ignore[no-untyped-def]
+            calls.append(kwargs)
+            return CommandAck(
+                http_status=200, ack_status="confirmed", error=None, result={}
+            )
+
+    uow = InMemoryUnitOfWork()
+    tid = create_tournament_draft(uow, name="Cup")["tournament_id"]
+    create_match(uow, tournament_id=tid, match_id="m_al_live")
+    create_game_server(
+        uow,
+        server_id="srv_local",
+        endpoint_url="http://127.0.0.1:27099",
+        webhook_secret="sec_al",
+        host="127.0.0.1",
+        port=27015,
+    )
+    assign_server_to_match(uow, match_id="m_al_live", server_id="srv_local")
+    add_allowlist_extra(uow, match_id="m_al_live", steam_raw="76561198000000002")
+    start_match_live(uow, match_id="m_al_live", transport=Rec())
+    types = [c["command_type"] for c in calls]
+    assert types[:2] == ["SetPlayerAllowlist", "LoadMatch"]
+    assert calls[0]["payload"]["steam_ids"] == ["76561198000000002"]
 
 
 def test_staff_links_redeem_judge() -> None:

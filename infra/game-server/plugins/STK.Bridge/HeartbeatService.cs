@@ -14,13 +14,14 @@ public sealed class HeartbeatService
         _config = config;
     }
 
-    public Task SendOnceAsync(CancellationToken ct = default) =>
+    public Task SendOnceAsync(object? players = null, CancellationToken ct = default) =>
         _webhooks.EmitAsync(
             "heartbeat",
             new
             {
                 bridge_version = _config.BridgeVersion,
                 protocol_version = _config.ProtocolVersion,
+                players,
             },
             ct: ct);
 }

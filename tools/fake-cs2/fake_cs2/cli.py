@@ -189,6 +189,14 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     assert snap["score"]["team_a"] == 1
     assert snap["last_sequence"] == 2
 
+    al = state.apply_command(
+        command_id="cmd-al",
+        command_type="SetPlayerAllowlist",
+        payload={"steam_ids": ["76561198000000000"]},
+    )
+    assert al.status == "confirmed"
+    assert state.snapshot()["allowlist"]["steam_ids"] == ["76561198000000000"]
+
     # Forfeit
     f = state.apply_command(
         command_id="cmd-ff",

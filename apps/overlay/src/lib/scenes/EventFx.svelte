@@ -54,7 +54,17 @@
   $effect(() => {
     const next = fx;
     const seq = next?.seq ?? null;
-    if (seq === lastSeq) return;
+    if (seq === lastSeq) {
+      if (
+        shown &&
+        next &&
+        shown.kind === 'round_win' &&
+        next.kind === 'round_win'
+      ) {
+        shown = next;
+      }
+      return;
+    }
     lastSeq = seq;
     applyFx(next);
   });
@@ -103,6 +113,22 @@
           </p>
           <div class="rule" aria-hidden="true"></div>
           <p class="win-meta">{sideLabel}</p>
+          {#if shown.mvp_name}
+            <div class="mvp">
+              {#if shown.mvp_avatar_url}
+                <img class="mvp-face" src={shown.mvp_avatar_url} alt="" />
+              {:else}
+                <span class="mvp-face stub" aria-hidden="true"
+                  >{shown.mvp_name.trim().charAt(0).toUpperCase()}</span
+                >
+              {/if}
+              <div class="mvp-text">
+                <span class="mvp-tag">MVP</span>
+                <span class="mvp-name">{shown.mvp_name}</span>
+                <span class="mvp-reason">{shown.mvp_reason || 'Лучший в раунде'}</span>
+              </div>
+            </div>
+          {/if}
         </div>
       {:else}
         <div class="fx-card">
@@ -356,6 +382,65 @@
     text-transform: uppercase;
     color: rgba(255, 248, 235, 0.82);
     animation: rise-mask 0.55s 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .mvp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 1.1rem auto 0;
+    padding: 0.45rem 0.75rem 0.45rem 0.45rem;
+    text-align: left;
+    background: rgba(8, 9, 11, 0.72);
+    border: 1px solid color-mix(in srgb, var(--fx) 40%, transparent);
+    border-radius: var(--radius, 6px);
+    animation: rise-mask 0.55s 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .mvp-face {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid color-mix(in srgb, var(--fx) 55%, transparent);
+  }
+
+  .mvp-face.stub {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-display, inherit);
+    font-weight: 700;
+    color: var(--fx);
+    background: color-mix(in srgb, var(--fx) 18%, transparent);
+  }
+
+  .mvp-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.08rem;
+    min-width: 0;
+  }
+
+  .mvp-tag {
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--fx);
+  }
+
+  .mvp-name {
+    font-size: clamp(0.95rem, 1.8vw, 1.2rem);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .mvp-reason {
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: rgba(255, 248, 235, 0.7);
+    text-transform: none;
   }
 
   /* —— Bomb / misc cards —— */

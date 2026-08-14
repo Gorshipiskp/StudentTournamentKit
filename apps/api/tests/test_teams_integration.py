@@ -109,3 +109,62 @@ def test_four_teams_isolated_across_tournaments(client: TestClient) -> None:
     assert len(listed1.json()["items"]) == 4
     assert len(listed2.json()["items"]) == 1
     assert all(len(t["players"]) == 1 for t in listed1.json()["items"])
+
+
+ID64_A = "76561198000000000"
+
+
+def test_patch_steam_id_and_duplicate_rejected(client: TestClient) -> None:
+    token = _login(client)
+    suffix = uuid4().hex[:6]
+    tid = _create_tournament(client, token, f"Steam-{suffix}")
+    t1 = client.post(
+        f"/api/v1/tournaments/{tid}/teams",
+        headers=_auth(token),
+        json={"name": f"Alpha-{suffix}"},
+    )
+    t2 = client.post(
+        f"/api/v1/tournaments/{tid}/teams",
+        headers=_auth(token),
+        json={"name": f"Beta-{suffix}"},
+    )
+    assert t1.status_code == 200 and t2.status_code == 200
+    a_id = t1.json()["id"]
+    b_id = t2.json()["id"]
+
+    draft = client.post(
+        f"/api/v1/tournaments/{tid}/teams/{a_id}/players",
+        headers=_auth(token),
+        json={"nickname": "draft-only"},
+    )
+    assert draft.status_code == 200, draft.text
+    assert draft.json()["steam_id"] is None
+    pid = draft.json()["id"]
+
+    patched = client.patch(
+        f"/api/v1/tournaments/{tid}/teams/{a_id}/players/{pid}",
+        headers=_auth(token),
+        json={"steam_id": f"https://steamcommunity.com/profiles/{ID64_A}"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["steam_id"] == ID64_A
+
+    listed = client.get(f"/api/v1/tournaments/{tid}/teams", headers=_auth(token))
+    players = listed.json()["items"][0]["players"]
+    assert players[0]["steam_id"] == ID64_A
+
+    other = client.post(
+        f"/api/v1/tournaments/{tid}/teams/{b_id}/players",
+        headers=_auth(token),
+        json={"nickname": "dup", "steam_id": ID64_A},
+    )
+    assert other.status_code == 409, other.text
+    assert "уже привязан" in other.json()["detail"]
+
+    garbage = client.patch(
+        f"/api/v1/tournaments/{tid}/teams/{a_id}/players/{pid}",
+        headers=_auth(token),
+        json={"steam_id": "not-steam"},
+    )
+    assert garbage.status_code == 400
+    assert "Не похоже" in garbage.json()["detail"]

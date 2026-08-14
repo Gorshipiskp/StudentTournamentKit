@@ -42,15 +42,11 @@ export function toastErr(text: string) {
 }
 
 export function humanApiError(raw: string): string {
-  if (raw.startsWith('401')) return 'Неверный логин или пароль, либо сессия истекла.';
-  if (raw.startsWith('404')) return 'Не найдено. Обновите страницу.';
-  if (raw.startsWith('403')) return 'Недостаточно прав для этого действия.';
-  if (raw.startsWith('409')) return 'Конфликт данных — обновите страницу и попробуйте снова.';
   const brace = raw.indexOf('{');
   if (brace >= 0) {
     try {
       const j = JSON.parse(raw.slice(brace));
-      if (typeof j.detail === 'string') return j.detail;
+      if (typeof j.detail === 'string' && j.detail) return j.detail;
       if (Array.isArray(j.detail)) {
         return j.detail.map((d: { msg?: string }) => d.msg || String(d)).join('; ');
       }
@@ -58,5 +54,9 @@ export function humanApiError(raw: string): string {
       /* ignore */
     }
   }
+  if (raw.startsWith('401')) return 'Неверный логин или пароль, либо сессия истекла.';
+  if (raw.startsWith('404')) return 'Не найдено. Обновите страницу.';
+  if (raw.startsWith('403')) return 'Недостаточно прав для этого действия.';
+  if (raw.startsWith('409')) return 'Конфликт данных — обновите страницу и попробуйте снова.';
   return raw.length > 180 ? raw.slice(0, 180) + '…' : raw;
 }

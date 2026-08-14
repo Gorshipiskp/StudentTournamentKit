@@ -40,6 +40,23 @@ Every WS frame and `GET /api/v1/matches/{matchId}/overlay` body:
       "timer_sec": 40,
       "site": 0
     },
+    "player_cards": {
+      "team_a": [
+        {
+          "nickname": "Frost",
+          "avatar_url": null,
+          "side": "team_a",
+          "hp": 100,
+          "armor": 100,
+          "helmet": true,
+          "money": 4300,
+          "weapon": "m4a1",
+          "nades": ["he", "flash", "smoke"],
+          "alive": true
+        }
+      ],
+      "team_b": []
+    },
     "branding": {
       "logo_url": "/api/v1/tournaments/{id}/branding/logo",
       "bg_url": null,
@@ -55,7 +72,9 @@ Every WS frame and `GET /api/v1/matches/{matchId}/overlay` body:
 | `type` | Always `overlay.snapshot` (full state). |
 | `tournament_name` | Optional. From tournament row; used on intro/teams/break/winner/waiting layouts. |
 | `branding` | Optional (TZ005). `logo_url` / `bg_url` are same-origin API paths; watermark always remains. |
-| `data.fx` | Optional ephemeral chrome from CS2 (`bomb_*`, `round_win`, `round_start`). Client hides after `ttl_ms` from `at`. |
+| `data.fx` | Optional ephemeral chrome from CS2 (`bomb_*`, `round_win`). Client hides after `ttl_ms` from `at`. On `round_win`, optional `mvp_name` / `mvp_avatar_url` / `mvp_reason` / `mvp_steam_id` — same object, never a second FX that clears the win. |
+| `data.auto_mvp` | Default `true`. Director may set `false`; next `round_end` then omits mvp fields. `hide_mvp` strips current mvp chrome only. |
+| `data.player_cards` | Optional. `mode`: `hidden` \| `auto` \| `always` (default `auto`). Slots `team_a` / `team_b` after Steam stitch. Auto: strip only in `buy`/`freeze`. Hidden wins. Missing field = hide strip. Empty slots = do not paint five fake zeros. |
 | `data.scene` | Layout key from production **desired** scene (director). |
 | `data.team_*`.score | From match game view (Fake/CS2), unless temporary manual override. |
 | `data.watermark.visible` | Always `true` — no client flag to hide (F4). |

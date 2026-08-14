@@ -4,8 +4,7 @@
 
 Контракт: [`../../CONTRACT.md`](../../CONTRACT.md) · `protocol_version: 1`.
 
-**Статус (0.3.2):** CSS RoundStart/End + bomb FX; warmup → round 0; **round_end всегда** уходит на Platform (анимации/счёт).
-(`bomb_*` → overlay `data.fx`). Heartbeat + commands без изменений формы.
+**Статус (0.3.7):** CSS RoundStart/End + bomb FX; GetSnapshot/heartbeat `players[]`; фаза freeze = закупка, иначе live; `round_end.mvp` (EventRoundMvp → NextFrame emit).
 
 ---
 
@@ -16,11 +15,13 @@
 | Plugin entry | `StkBridgePlugin.cs` | `BasePlugin` Load/Unload + CSS event handlers |
 | Live state | `MatchLiveState.cs` | round/score/phase для webhook + snapshot |
 | Scores | `GameScoreReader.cs` | `cs_team_manager` → `CTeam.Score` |
+| Roster | `GamePlayerReader.cs` + `PlayerRoster.cs` | pawn → snapshot `players[]` |
 | Config | `config.json`, `StkBridgeConfig.cs` | Platform URL, secret, match/server id, listen port |
 | Webhook + HMAC | `WebhookClient.cs` | `POST …/api/v1/internal/cs2/events` + warn-логи |
 | Sequence | `SequenceCounter.cs` | монотонный `sequence` per match |
 | Heartbeat | `HeartbeatService.cs` | периодический `heartbeat` |
-| Commands | `CommandListener.cs` | stub `POST /v1/commands`, `GET /v1/snapshot`, `/health` |
+| Commands | `CommandListener.cs` | `POST /v1/commands`; `SetPlayerAllowlist` хранит набор |
+| Allowlist kick | `PlayerAllowlist.cs` + plugin | connect / apply: кик «нет в составе матча» |
 
 ---
 

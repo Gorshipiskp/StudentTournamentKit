@@ -99,3 +99,84 @@ def test_pause_resume_forfeit_and_snapshot_http() -> None:
         assert health["protocol_version"] == PROTOCOL_VERSION
     finally:
         server.stop()
+
+
+def test_load_match_fills_mock_players() -> None:
+    state = MatchState(match_id="m_p", server_id="s_p")
+    assert state.snapshot()["players"] == []
+    ack = state.apply_command(
+        command_id="l1", command_type="LoadMatch", payload={"map": "de_mirage"}
+    )
+    assert ack.status == "confirmed"
+    players = state.snapshot()["players"]
+    assert len(players) == 10
+    assert {p["side"] for p in players} == {"team_a", "team_b"}
+    first = players[0]
+    for key in (
+        "steam_id",
+        "name",
+        "side",
+        "hp",
+        "armor",
+        "helmet",
+        "money",
+        "weapon",
+        "nades",
+        "alive",
+    ):
+        assert key in first
+
+
+def test_set_player_allowlist_ack_and_snapshot() -> None:
+    state = MatchState(match_id="m_al", server_id="s_al")
+    ack = state.apply_command(
+        command_id="al1",
+        command_type="SetPlayerAllowlist",
+        payload={"steam_ids": ["76561198000000000", "76561198000000001", "76561198000000000"]},
+    )
+    assert ack.status == "confirmed"
+    assert ack.result is not None
+    assert ack.result["count"] == 2
+    assert ack.result["steam_ids"] == ["76561198000000000", "76561198000000001"]
+    assert state.snapshot()["allowlist"]["steam_ids"] == [
+        "76561198000000000",
+        "76561198000000001",
+    ]
+
+    empty = state.apply_command(
+        command_id="al2",
+        command_type="SetPlayerAllowlist",
+        payload={"steam_ids": []},
+    )
+    assert empty.status == "confirmed"
+    assert state.snapshot()["allowlist"]["steam_ids"] == []
+
+    bad = state.apply_command(
+        command_id="al3",
+        command_type="SetPlayerAllowlist",
+        payload={},
+    )
+    assert bad.status == "failed"
+
+
+def test_end_round_includes_mvp_after_load_match() -> None:
+    state = MatchState(match_id="m_mvp", server_id="s_mvp")
+    state.apply_command(
+        command_id="load", command_type="LoadMatch", payload={"map": "de_mirage"}
+    )
+    end = state.end_round(winner="team_a")
+    assert end["winner"] == "team_a"
+    assert end["mvp"]["name"]
+    assert end["mvp"]["steam_id"]
+    assert end["mvp"]["reason"]
+
+
+def test_end_round_without_roster_omits_mvp() -> None:
+    state = MatchState(match_id="m_no_mvp", server_id="s_no")
+    state.apply_command(
+        command_id="load", command_type="LoadMatch", payload={"map": "de_mirage"}
+    )
+    state.players = []
+    end = state.end_round(winner="team_b")
+    assert end["winner"] == "team_b"
+    assert "mvp" not in end

@@ -45,7 +45,8 @@ class PatchPlayerBody(BaseModel):
 
 
 def _http_team_error(exc: TeamError) -> HTTPException:
-    return HTTPException(status_code=400, detail=exc.message)
+    status = 409 if exc.code == "steam_taken" else 400
+    return HTTPException(status_code=status, detail=exc.message)
 
 
 @router.get("/{tournament_id}/teams")
@@ -162,6 +163,7 @@ def patch_player(
                 nickname=body.nickname,
                 steam_id=body.steam_id,
                 is_coach=body.is_coach,
+                steam_id_provided="steam_id" in body.model_fields_set,
             )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

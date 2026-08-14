@@ -58,6 +58,9 @@ class Match(Base):
     desired_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     webhook_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
     game_endpoint_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    allowlist_extra_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    allowlist_status_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    live_players_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -288,6 +291,17 @@ class Player(Base):
     nickname: Mapped[str] = mapped_column(String(64), nullable=False)
     steam_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_coach: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    avatar_blob: Mapped[bytes | None] = mapped_column(
+        LargeBinary().with_variant(MEDIUMBLOB(), "mysql"),
+        nullable=True,
+        deferred=True,
+    )
+    avatar_content_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    steam_avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    steam_avatar_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

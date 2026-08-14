@@ -22,6 +22,7 @@ COMMAND_TYPES = {
     "ResumeMatch",
     "ForfeitMatch",
     "GetSnapshot",
+    "SetPlayerAllowlist",
 }
 
 
