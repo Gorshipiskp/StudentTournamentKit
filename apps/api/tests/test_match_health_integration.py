@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure() -> None:
@@ -44,6 +45,7 @@ def test_health_404_and_public_ok(client: TestClient) -> None:
     mid = f"m_hlth_{uuid4().hex[:6]}"
     created = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={"match_id": mid, "game_server_id": "srv_fake", "map_name": "de_mirage"},
     )
     assert created.status_code == 200, created.text

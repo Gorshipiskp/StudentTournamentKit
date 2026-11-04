@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.domain.identity.organizer import ROLE_ORGANIZER, OrganizerSession
+from app.infrastructure.env_bootstrap import env_strict
+from app.infrastructure.security.constant_time import secrets_equal
 from app.infrastructure.security.session_token import resolve_session_secret
 
 DEFAULT_DEV_PASSWORD = "changeme_organizer"
@@ -24,14 +26,19 @@ def resolve_organizer_username() -> str:
 
 
 def resolve_organizer_password() -> str:
-    return os.environ.get("STK_ORGANIZER_PASSWORD") or DEFAULT_DEV_PASSWORD
+    raw = (os.environ.get("STK_ORGANIZER_PASSWORD") or "").strip()
+    if raw:
+        return raw
+    if not env_strict():
+        return DEFAULT_DEV_PASSWORD
+    return ""
 
 
 def verify_organizer_credentials(username: str, password: str) -> bool:
     expected_user = resolve_organizer_username()
     expected_pass = resolve_organizer_password()
-    user_ok = hmac.compare_digest(username.strip(), expected_user)
-    pass_ok = hmac.compare_digest(password, expected_pass)
+    user_ok = secrets_equal(username.strip(), expected_user)
+    pass_ok = secrets_equal(password, expected_pass)
     return user_ok and pass_ok
 
 
@@ -75,7 +82,7 @@ def parse_organizer_token(
     _, body, sig = parts
     key = (secret or resolve_session_secret()).encode("utf-8")
     expected = _b64url_encode(hmac.new(key, body.encode("ascii"), hashlib.sha256).digest())
-    if not hmac.compare_digest(sig, expected):
+    if not secrets_equal(sig, expected):
         raise ValueError("invalid organizer signature")
     try:
         payload = json.loads(_b64url_decode(body))

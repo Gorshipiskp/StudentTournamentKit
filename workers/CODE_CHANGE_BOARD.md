@@ -8,6 +8,228 @@
 
 ## Ожидают обработки
 
+### 2026-08-26 — UX P5 ошибки и пустые экраны @developer
+
+- **Пакеты:** toast/judge/watch human errors; empty states; overlay «табло»
+- **Суть:** сбой и пустой экран говорят, что делать; волна UX 5/5 закрыта
+- **tech-overview:** systems/dashboard · systems/overlay
+
+### 2026-08-26 — UX P4 админка турнира @developer
+
+- **Пакеты:** AdminShell hint; Teams/Bracket/Branding next-step; список турниров
+- **Суть:** организатор всегда видит следующий шаг; функции не урезаны
+- **tech-overview:** systems/dashboard
+
+### 2026-08-26 — UX P3 судья и комментатор @developer
+
+- **Пакеты:** JudgePage/api подсказки; WatchPage next-hint; whep/signaling тексты без протокола
+- **Суть:** судья и комментатор видят, что происходит и что нажать; функции не урезаны
+- **tech-overview:** systems/overlay · systems/dashboard
+
+### 2026-08-26 — UX P2 пульт режиссёра @developer
+
+- **Пакеты:** DirectorPage next-hint + статус эфира; подписи без Agent/Overlay
+- **Суть:** режиссёр видит, что нажать и что сейчас на картинке; функции не урезаны
+- **tech-overview:** systems/dashboard
+
+### 2026-08-26 — UX P1 вход и запуск матча @developer
+
+- **Пакеты:** dashboard home два пути; MatchOps шаги 1–5; AdminShell/Env «Настройки»; BracketPage номер матча
+- **Суть:** те же действия, понятнее что нажать сначала; функции не урезаны
+- **tech-overview:** systems/dashboard
+
+### 2026-08-26 — Аудит P10 сводка + Fake @developer
+
+- **Пакеты:** OverlayLab strip secrets; whip/turn 503 generic; agent actual no leak; verify.ps1 OK
+- **Суть:** полный аудит 10/10 закрыт; Fake GATE зелёный без OBS
+- **tech-overview:** systems/overlay · systems/platform-api
+
+### 2026-08-26 — Аудит P9 тесты / гонки / ошибки @developer
+
+- **Пакеты:** drain_outbox isolate+mark; dispatch_pending never raise; cancel_pending_tasks на WS; WHEP thread cap test
+- **Суть:** смена сцены сохраняется даже если раздача в эфир упала; яд в очереди не стопорит оверлей
+- **tech-overview:** systems/platform-api
+
+### 2026-08-26 — Аудит P8 дашборд / судья /watch @developer
+
+- **Пакеты:** hideInvite address bar; director token per match; judgeWs gen; MatchOps copy-only links
+- **Суть:** приглашение не торчит в истории и на скрине; режиссёр чужого матча не берёт чужой токен; судья не копит сокеты
+- **tech-overview:** systems/dashboard · systems/overlay
+
+### 2026-08-26 — Аудит P7 инфра @developer
+
+- **Пакеты:** nginx proxy_pass /api без strip; compose bind 127.0.0.1 MySQL/API/MTX API; gitignore+untrack *.dem
+- **Суть:** через nginx админка жива; база и панель эфира не торчат в сеть; записи матчей не в репозитории
+- **tech-overview:** systems/platform-api · infra
+
+### 2026-08-26 — Аудит P6 админка / .env @developer
+
+- **Пакеты:** confine .env под repo; блок STK_ENV_FILE из PATCH; redact URL; no HTTP redirect; AdminEnv confirm
+- **Суть:** админка не читает чужой файл на диске; в «Состоянии» нет пароля из адреса эфира
+- **tech-overview:** systems/platform-api
+
+### 2026-08-26 — Аудит P5 CS2 ingest / Bridge @developer
+
+- **Пакеты:** hmac_ok до 404; IntegrityError→duplicate; steam_id64_or_none; PlayerAllowlist ID64; RoundKillTracker lock; CommandListener _acks
+- **Суть:** чужой не узнает, есть ли матч, без подписи; мусорный Steam не попадает на DS; повтор события не валит API
+- **tech-overview:** systems/platform-api · systems/cs2-bridge
+
+### 2026-08-26 — Аудит P4 оверлей клиент @developer
+
+- **Пакеты:** overlayDelay lastVersion + dropPending; connectOverlayWs gen; whep ICE/fetch abort; signaling closed-after-await
+- **Суть:** сдвиг 0 не показывает старый кадр; переподключение не копит сокеты; уход с /watch рвёт WebRTC
+- **tech-overview:** systems/overlay
+
+### 2026-08-26 — Аудит P3 агент OBS @developer
+
+- **Пакеты:** reconciler cutGen; agent.ping 20s; OBS dropConn; Fake clock due order
+- **Суть:** агент не отваливается в тишине; резка не срывается повторным desired; мёртвый OBS не числится живым
+- **tech-overview:** systems/director-agent
+
+### 2026-08-26 — Аудит P2 пульт @developer
+
+- **Пакеты:** ROLE_DIRECTOR + RequireDirector; staff-links token; DirectorPage redeem; OverlayLab auth
+- **Суть:** сцену и табло не сменит случайный, кто угадал match_id; OBS Browser Source без токена
+- **tech-overview:** systems/overlay
+
+### 2026-08-26 — Аудит P1 доступ API @developer
+
+- **Пакеты:** RequireOrganizer на матч/серверы/инвайты/команды/probe; secrets_equal; STK_ENV_FILE только `.env…`; live-cs2 + desk Bearer
+- **Суть:** без логина организатора нельзя создать матч или слать паузу; короткая HMAC не валит API 500
+- **tech-overview:** systems/platform-api
+
+### 2026-08-16 — TZ017 P4 GATE @developer
+
+- **Пакеты:** TZ017-OWNER-SMOKE; verify.ps1/.sh артефакты + F7 нет заставки в templates
+- **Суть:** Fake GATE переходов сцен; живой OBS не требуется
+- **tech-overview:** systems/overlay
+
+### 2026-08-16 — TZ017 P3 desired delay + STK @developer
+
+- **Пакеты:** production.desired overlay_delay_seconds; Reconciler SceneCutWait; OVERLAY-CONTRACT; templates STK
+- **Суть:** агент ждёт сдвиг×1000+280; смена сдвига без сцены не режет; заставка не в git
+- **tech-overview:** systems/overlay
+
+### 2026-08-16 — TZ017 P2 смешение local @developer
+
+- **Пакеты:** director-agent Reconciler + OBS Controller/Fake; templates README `STK`
+- **Суть:** резка OBS через 280 мс после desired; STK → Fade → стык; Fake без OBS
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — Дефьюз-таймер @developer
+
+- **Пакеты:** EventBombAbortdefuse; EventFx C4+defuse clocks; bombClock.ts
+- **Суть:** 5 с с китом / 10 с без; отмена возвращает часы бомбы
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — Реакции CS2 @developer
+
+- **Пакеты:** Bridge PlayerDeath/Hurt; overlay ActionFeed; live_action ≠ fx
+- **Суть:** зритель видит фраг и урон сразу; таймер бомбы не пропадает
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — Скрипты GATE twin @developer
+
+- **Пакеты:** `scripts/verify.sh` twin; `live-cs2-local` Bridge 0.3.9; README bash vs ps1
+- **Суть:** bash-проверка совпадает с Windows GATE; версия Bridge в конфиге не врёт
+- **tech-overview:** scripts /
+
+### 2026-08-15 — Админ диагностика @developer
+
+- **Пакеты:** get_platform_diagnostics; AdminDiagnosticsPage; `/admin/status`
+- **Суть:** организатор видит что/где/почему и что сделать
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — Карточки края кадра @developer
+
+- **Пакеты:** PlayerCard; PlayerCardsStrip; playerCardView.ts
+- **Суть:** колонки по бокам; без жаргона; центр кадра свободен
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — Карточки live buy @developer
+
+- **Пакеты:** PlayerCard/Strip; OverlayLab simulateBuy; Bridge 0.3.9 ItemPickup/Purchase + DisplayWeapon
+- **Суть:** покупка на ходу → карточка (оружие + −$); heartbeat 1 с в freeze
+- **tech-overview:** systems/overlay, systems/game-server
+
+### 2026-08-15 — Admin .env UI @developer
+
+- **Пакеты:** admin_env router; AdminEnvPage; `/admin/env`
+- **Суть:** организатор читает/пишет .env, export/import; секреты маскируются
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — STK.Bridge RCON @developer
+
+- **Пакеты:** StkBridgePlugin.Rcon.cs; BridgeIdentity; Bridge README § команды
+- **Суть:** смена MatchId без рестарта; RCON-only stk_* 
+- **tech-overview:** systems/game-server
+
+### 2026-08-15 — TZ016 overlay delay @developer
+
+- **Пакеты:** overlayDelay.ts; Director «Задержка оверлея»; override `overlay_delay_seconds`
+- **Суть:** общий сдвиг оверлея 0–8 с; URL `?delay=` сильнее пульта
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — TZ016 P6 GATE @developer
+
+- **Пакеты:** TZ016-OWNER-SMOKE; tasks/016 gate_ready; verify artifacts TZ016
+- **Суть:** smoke §5; Fake GATE; ждёт @owner → done
+- **tech-overview:** systems/overlay, systems/game-server
+
+### 2026-08-15 — TZ016 P5 OBS ingame sources @developer
+
+- **Пакеты:** templates/README + scenes.json источники; director.md глаз; BROADCAST-DELAY local vs remote
+- **Суть:** одна сцена `ingame`; переключение глаза; минута ≠ база
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — TZ016 P4 /watch audio @developer
+
+- **Пакеты:** `whepClient` recvonly audio; WatchPage mute только live; WEBRTC-CONTRACT F4
+- **Суть:** кастеры слышат CS с WHIP, если OBS отдал дорожку; Fake без звука
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — TZ016 P3 cs2-up Linux @developer
+
+- **Пакеты:** `scripts/cs2-up.sh`, `install-linux-cs2-plugins.sh`; deploy-cs2 вызывает установщик
+- **Суть:** без секретов dedicated не стартует; первый образ → снимок; CI не steamcmd 730
+- **tech-overview:** systems/game-server
+
+### 2026-08-15 — TZ016 P2 compose.broadcast @developer
+
+- **Пакеты:** `infra/platform/docker-compose.broadcast.yml`; F10 отказ в API; UPDATE.md какой файл
+- **Суть:** бой без контейнера mysql; дев-compose как вчера; verify без `up` overlay
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — TZ016 P1 MediaMTX cs2/ @developer
+
+- **Пакеты:** `infra/mediamtx/mediamtx.yml` srt+cs2/; compose 8890/udp; `.env.example` имена SRT
+- **Суть:** картинка CS на отдельном path; WHIP `stk/` не тронут; local может без cs2/
+- **tech-overview:** systems/overlay
+
+### 2026-08-16 — TZ017 P1 scene shutter @developer
+
+- **Пакеты:** overlay `sceneTransition` + SceneShutter + OverlayView; OverlayLab
+- **Суть:** смена сцены через шторку 280 мс, не прыжок вёрстки; lab без OBS
+- **tech-overview:** systems/overlay
+
+### 2026-08-15 — TZ016 P0 runbook @developer
+
+- **Пакеты:** tasks/016; TZ016-PROMPT-RUNBOOK M=6; NEW-CHAT
+- **Суть:** выездной эфир без форка продукта; local ПК Frozen
+- **tech-overview:** systems/overlay, systems/game-server
+
+### 2026-08-15 — выездной эфир техника @developer
+
+- **Пакеты:** `docs/TOURNAMENT-BROADCAST-IMPL.md` — режимы local/remote, волны, стыковка MediaMTX path
+- **Суть:** не форкать продукт; один ПК = Game Capture + старые скрипты; SRT — новый path рядом с stk/
+- **tech-overview:** systems/overlay, systems/game-server
+
+### 2026-08-15 — выездной эфир runbook @developer
+
+- **Пакеты:** `docs/TOURNAMENT-BROADCAST.md`; ссылки PRODUCTION-RUNBOOK, BROADCAST-DELAY, PROJECT
+- **Суть:** два VPS, база ~5 с, камера по LAN, CS не на OBS; ops-канон, дыры §17
+- **tech-overview:** systems/overlay, systems/game-server
+
 ### 2026-08-14 — TZ015 P5 GATE @developer
 
 - **Пакеты:** TZ015-OWNER-SMOKE; tasks/015 gate_ready; verify artifacts; director.md карточки/MVP

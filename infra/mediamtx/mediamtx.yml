@@ -1,13 +1,16 @@
 ###############################################
-# STK MediaMTX v1.12.x — WHIP publish / WHEP play (TZ011)
+# STK MediaMTX v1.12.x — WHIP/WHEP (TZ011) + SRT CS (TZ016)
 #
-# Path канон: stk/<matchId>
-#   WHIP:  http(s)://<host>:8889/stk/<matchId>/whip
-#   WHEP:  http(s)://<host>:8889/stk/<matchId>/whep
-#   UI:    http(s)://<host>:8889/stk/<matchId>
-#          http(s)://<host>:8889/stk/<matchId>/publish
+# Path канон:
+#   stk/<matchId>  — сведённая программа (WHIP publish / WHEP /watch). Не сырой CS.
+#     WHIP:  http(s)://<host>:8889/stk/<matchId>/whip
+#     WHEP:  http(s)://<host>:8889/stk/<matchId>/whep
+#   cs2/<matchId>  — картинка CS с ПК режиссёра (SRT). Не WHIP JWT.
+#     publish: srt://<host>:8890?streamid=publish:cs2/<matchId>
+#     read:    srt://<host>:8890?streamid=read:cs2/<matchId>
 #
-# Spike / local: auth open (any). P3 — JWT/bearer через Platform API.
+# SRT passphrase: .env → compose (MTX_PATHDEFAULTS_SRT*), не этот файл.
+# Spike / local: auth open (any). WHIP prod — JWT/bearer через Platform API.
 # VPS: set MTX_WEBRTCADDITIONALHOSTS / MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS.
 ###############################################
 
@@ -41,9 +44,11 @@ apiAllowOrigin: "*"
 
 rtsp: yes
 rtspAddress: :8554
+# RTMP — запас, не вместо SRT. Включить только если UDP/SRT режут по пути.
 rtmp: no
 hls: no
-srt: no
+srt: yes
+srtAddress: :8890
 playback: no
 
 webrtc: yes
@@ -63,4 +68,6 @@ webrtcAdditionalHosts: []
 
 paths:
   "~^stk/.+$":
+  # Картинка CS (выезд). Режим local этот path может не использовать.
+  "~^cs2/.+$":
   all_others:

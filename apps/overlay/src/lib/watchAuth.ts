@@ -27,11 +27,33 @@ export type WhepPlayCredentials = {
 /** protocol 2 live | protocol 1 fake | local canvas */
 export type MediaMode = 'whep' | 'fake' | 'mock';
 
+function tokenFromHash(hash: string): string | null {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return null;
+  const q = new URLSearchParams(raw);
+  const token = (q.get('token') || q.get('invite') || '').trim();
+  return token || null;
+}
+
+function stripInviteHash(hash: string): string {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return '';
+  const q = new URLSearchParams(raw);
+  if (!q.has('token') && !q.has('invite')) return hash.startsWith('#') || !hash ? hash : `#${hash}`;
+  q.delete('token');
+  q.delete('invite');
+  const s = q.toString();
+  return s ? `#${s}` : '';
+}
+
 /**
- * Invite raw token from `/watch/{token}` or `?token=` / `?invite=`.
- * Path token is preferred when present and not a reserved segment.
+ * Invite from `#token=`, an older `?token=`, or `/watch/{token}`.
+ * The fragment is preferred: the server never sees it.
  */
-export function resolveWatchInviteToken(pathname: string, search: string): string | null {
+export function resolveWatchInviteToken(pathname: string, search: string, hash = ''): string | null {
+  const fromHash = tokenFromHash(hash);
+  if (fromHash) return fromHash;
+
   const q = new URLSearchParams(search);
   const fromQuery = (q.get('token') || q.get('invite') || '').trim();
   if (fromQuery) return fromQuery;
@@ -46,6 +68,38 @@ export function resolveWatchInviteToken(pathname: string, search: string): strin
 
 export function isWatchPath(pathname: string): boolean {
   return /\/watch(\/|$)/i.test(pathname);
+}
+
+/**
+ * After redeem, drop invite from the address bar (query and /watch/{token}).
+ * Keep ?media= / ?mock= so refresh of media mode still works until reload.
+ */
+export function stripWatchInviteLocation(
+  pathname: string,
+  search: string,
+): { pathname: string; search: string } {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  q.delete('token');
+  q.delete('invite');
+  let path = pathname;
+  const m = pathname.match(/^\/watch\/([^/]+)\/?$/i);
+  if (m?.[1] && m[1].toLowerCase() !== 'index.html') {
+    path = '/watch';
+  }
+  const qs = q.toString();
+  return { pathname: path, search: qs ? `?${qs}` : '' };
+}
+
+export function hideWatchInviteInAddressBar(): void {
+  if (typeof window === 'undefined') return;
+  const { pathname, search, hash } = window.location;
+  const next = stripWatchInviteLocation(pathname, search);
+  const nextHash = stripInviteHash(hash);
+  const url = `${next.pathname}${next.search}${nextHash}`;
+  const cur = `${pathname}${search}${hash}`;
+  if (url !== cur) {
+    window.history.replaceState(window.history.state, '', url);
+  }
 }
 
 export function isMockWatch(search: string): boolean {
@@ -136,6 +190,9 @@ export const MAX_WATCH_SUBSCRIBERS = 2;
 
 export function humanWatchError(raw: string): string {
   const t = raw.trim();
+  if (/failed to fetch|networkerror|load failed|err_connection|econnrefused/i.test(t)) {
+    return 'Нет связи с сервером. Обновите страницу или попросите новую ссылку.';
+  }
   if (/401|unauthorized|invalid.?token|expired/i.test(t)) {
     return 'Ссылка устарела или уже использована. Попросите у организатора новую.';
   }
@@ -148,8 +205,12 @@ export function humanWatchError(raw: string): string {
   if (/404/i.test(t)) {
     return 'Матч или эфир не найден. Проверьте ссылку у организатора.';
   }
+  if (/^5\d\d\b|internal server|service unavailable/i.test(t)) {
+    return 'Эфир временно недоступен. Нажмите «Повторить» чуть позже.';
+  }
   if (t.length > 180) return t.slice(0, 180) + '…';
-  return t || 'Неизвестная ошибка';
+  if (/[а-яё]/i.test(t)) return t;
+  return 'Что-то пошло не так. Нажмите «Повторить» или попросите новую ссылку.';
 }
 
 export function mediaStatusLabel(status: string): string {
@@ -166,7 +227,7 @@ export function mediaStatusLabel(status: string): string {
     case 'closed':
       return 'Отключено';
     case 'error':
-      return 'Ошибка';
+      return 'Нет картинки';
     default:
       return status;
   }
@@ -194,5 +255,45 @@ export function sceneLabel(scene: string | null | undefined): string {
       return 'Победитель';
     default:
       return scene || '—';
+  }
+}
+
+const WATCH_SESSION_KEY = 'stk_watch_session';
+
+export type WatchSession = {
+  accessToken: string;
+  matchId: string;
+  role: string;
+  caps: string[];
+  expiresAt: string;
+};
+
+export function saveWatchSession(session: WatchSession): void {
+  try {
+    sessionStorage.setItem(WATCH_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    /* private mode */
+  }
+}
+
+export function loadWatchSession(nowMs = Date.now()): WatchSession | null {
+  try {
+    const raw = sessionStorage.getItem(WATCH_SESSION_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Partial<WatchSession>;
+    if (!data.accessToken || !data.matchId || !data.expiresAt) return null;
+    if (Date.parse(data.expiresAt) <= nowMs) {
+      sessionStorage.removeItem(WATCH_SESSION_KEY);
+      return null;
+    }
+    return {
+      accessToken: data.accessToken,
+      matchId: data.matchId,
+      role: data.role || 'commentator',
+      caps: Array.isArray(data.caps) ? data.caps : [],
+      expiresAt: data.expiresAt,
+    };
+  } catch {
+    return null;
   }
 }

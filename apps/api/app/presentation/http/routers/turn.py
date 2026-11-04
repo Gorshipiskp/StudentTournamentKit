@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException
@@ -12,6 +13,7 @@ from app.infrastructure.realtime.agent_auth import verify_agent_token
 from app.infrastructure.security.session_token import parse_session_token
 from app.infrastructure.security.turn_credentials import issue_turn_credentials
 
+logger = logging.getLogger("stk.turn")
 router = APIRouter(prefix="/api/v1/matches", tags=["turn"])
 
 
@@ -61,5 +63,8 @@ def post_turn_credentials(
             raise HTTPException(status_code=404, detail=f"match not found: {match_id}")
     try:
         return issue_turn_credentials(match_id=match_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except ValueError:
+        logger.exception("turn_credentials_unavailable match_id=%s", match_id)
+        raise HTTPException(
+            status_code=503, detail="turn credentials unavailable"
+        ) from None

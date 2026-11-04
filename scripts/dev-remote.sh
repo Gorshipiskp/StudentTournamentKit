@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# STK dev stack — remote MySQL + API on host + Vite (overlay/dashboard)
+# STK dev stack — lighter bash twin of dev-remote.ps1
+# Starts: API + overlay + dashboard. Does NOT start judge, director-agent, or MediaMTX.
+# Full Windows stack: ./scripts/dev-remote.ps1
 # Usage: ./scripts/dev-remote.sh [match_id]
 set -euo pipefail
 

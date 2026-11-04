@@ -21,8 +21,10 @@ EventType = Literal[
     "heartbeat",
     "bomb_planted",
     "bomb_defuse_start",
+    "bomb_defuse_abort",
     "bomb_defused",
     "bomb_exploded",
+    "player_death",
 ]
 
 CommandType = Literal[
@@ -32,6 +34,7 @@ CommandType = Literal[
     "ForfeitMatch",
     "GetSnapshot",
     "SetPlayerAllowlist",
+    "MoveToSpectator",
 ]
 
 CommandAckStatus = Literal["accepted", "confirmed", "failed", "duplicate"]

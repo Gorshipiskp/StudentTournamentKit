@@ -36,8 +36,8 @@ game\csgo\addons\counterstrikesharp\plugins\STK.Bridge\   # цель депло�
 | Режим | Когда | Где |
 |-------|-------|-----|
 | **Fake CS2** | GATE, CI, разработка без игры | `tools/fake-cs2/` |
-| **Этот CS2 DS** | recon, live smoke, матчи на машине владельца | этот документ |
-| **Ubuntu VPS** | прод / дистанционный турнир | `scripts/deploy-cs2.sh`, `infra/game-server/README.md` |
+| **Этот CS2 DS** | recon, live smoke, матчи на машине владельца | этот документ · `scripts/live-cs2-local.ps1` |
+| **Ubuntu VPS (выезд)** | снимок хостера, не CI | `scripts/install-linux-cs2-plugins.sh` + `scripts/cs2-up.sh` |
 
 Контракт событий/команд: [`CONTRACT.md`](./CONTRACT.md).  
 Плагин: [`plugins/STK.Bridge/`](./plugins/STK.Bridge/).
@@ -76,7 +76,8 @@ MatchZy и STK.Bridge — **дочерние** плагины CSS; они вид
 STK.Bridge loading match_id=...
 ```
 
-Команда CSS (если включена): `css_plugins list`
+Команда CSS (если включена): `css_plugins list`  
+Команды Bridge (консоль dedicated / RCON, не чат): `stk_help`
 
 ### Шум в логе (можно игнорировать)
 
@@ -164,7 +165,7 @@ cd "Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive\gam
 2. **Запуск DS** — `start-dedicated-competitive.bat`. В логе: MatchZy + `STK.Bridge … version=0.2.0` + `Registered CSS handlers`.
 3. **Проверка Bridge** — браузер/curl: `http://127.0.0.1:27099/health` → `role=stk-bridge`.
 4. **Platform** — зарегистрировать сервер (`endpoint_url=http://127.0.0.1:27099`) → `assign-server` на матч.
-5. **Синхрон config** — в `config.json` выставить `MatchId` / `ServerId` как в Platform → **рестарт DS**.
+5. **Синхрон матча** — MatchId как на Platform. **Без рестарта:** в консоли dedicated `stk_matchid <id>` (см. [Bridge README](./plugins/STK.Bridge/README.md) § RCON). Или правка `config.json` + рестарт DS.
 6. **Старт** — в админке **Старт на локальном сервере** или `POST /api/v1/matches/{id}/start-live` (не Fake).
 7. **Игра** — `connect 127.0.0.1:27015`, конец раунда → `GET /api/v1/matches/{id}` показывает счёт/раунд.
 
@@ -202,4 +203,5 @@ CS2_GAME_ENDPOINT_URL=http://127.0.0.1:27099
 
 - Не хранить RCON/секреты в этом файле.
 - Не считать установку Steam = GATE live (нужен Bridge + ingest + матч).
-- Не путать с путём на Ubuntu VPS (`/opt/cs2` в примерах deploy-cs2) — там отдельный инстанс при деплое.
+- Не путать с путём на Ubuntu VPS (`/opt/cs2`) — там `install-linux-cs2-plugins.sh` (первый образ) и `cs2-up.sh` (день матча). CI **не** качает CS2 (`app_update 730` нет в verify).
+- Windows-скрипты (`live-cs2-local.ps1`, `install-local-cs2-plugins.ps1`) — отдельный вход, их не заменять Linux-скриптами.

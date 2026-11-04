@@ -118,4 +118,4 @@ Do **not** pass `--fake-webrtc` and `--live-webrtc` together.
 3. `ffmpeg -list_devices` → see `OBS Virtual Camera`.
 4. Run Agent live flags (P2); open `/watch?token=…`.
 
-Templates delay note: [`templates/README.md`](../../templates/README.md) §3.
+Templates delay note: [`templates/README.md`](../../templates/README.md) §6.

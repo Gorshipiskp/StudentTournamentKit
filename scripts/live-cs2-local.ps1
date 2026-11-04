@@ -1,4 +1,4 @@
-﻿# STK live-cs2-local (TZ009) - one script for real CS2 DS + Bridge + Platform
+# STK live-cs2-local (TZ009) - one script for real CS2 DS + Bridge + Platform
 # From repo root:
 #   .\scripts\live-cs2-local.ps1
 #   .\scripts\live-cs2-local.ps1 -MatchId m_live_cs2
@@ -272,7 +272,7 @@ $auth = @{ Authorization = "Bearer $token" }
 $existing = Invoke-Json -Method GET -Url "$apiBase/api/v1/matches/$MatchId"
 if ($existing.__error -and $existing.status -eq 404) {
     Write-Host "Creating match $MatchId ..." -ForegroundColor Cyan
-    $created = Invoke-Json -Method POST -Url "$apiBase/api/v1/matches" -Body @{
+    $created = Invoke-Json -Method POST -Url "$apiBase/api/v1/matches" -Headers $auth -Body @{
         match_id          = $MatchId
         map_name          = $MapName
         webhook_secret    = $webhookSecret
@@ -288,14 +288,14 @@ else {
 }
 
 # --- Game server ---
-$servers = Invoke-Json -Method GET -Url "$apiBase/api/v1/game-servers"
+$servers = Invoke-Json -Method GET -Url "$apiBase/api/v1/game-servers" -Headers $auth
 $haveServer = $false
 if (-not $servers.__error -and $servers.items) {
     $haveServer = @($servers.items | Where-Object { $_.id -eq $ServerId }).Count -gt 0
 }
 if (-not $haveServer) {
     Write-Host "Registering game-server $ServerId ..." -ForegroundColor Cyan
-    $reg = Invoke-Json -Method POST -Url "$apiBase/api/v1/game-servers" -Body @{
+    $reg = Invoke-Json -Method POST -Url "$apiBase/api/v1/game-servers" -Headers $auth -Body @{
         server_id      = $ServerId
         endpoint_url   = $bridgeUrl
         webhook_secret = $webhookSecret
@@ -334,7 +334,7 @@ if ($staff.__error) {
     $staff = $null
 }
 
-# --- Director Agent (real OBS scenes; WHIP for commentators — no --live-webrtc) ---
+# --- Director Agent (real OBS scenes; WHIP for commentators, no --live-webrtc) ---
 if (-not $SkipAgent) {
     try {
         $agentToken = if ($env:STK_AGENT_TOKEN) { $env:STK_AGENT_TOKEN } else { "dev_agent_token_change_me" }
@@ -373,9 +373,9 @@ STK_OBS_PASSWORD is empty. Live path needs real OBS (no silent --fake-obs).
         else {
             $escapedObs = $obsPass -replace "'", "''"
             $escapedUrl = $obsUrl -replace "'", "''"
-            # Scenes only — live video = OBS WHIP (TZ011); do not start --live-webrtc
+            # Scenes only. Live video is OBS WHIP (TZ011); do not start --live-webrtc
             $agentCmd += " --obs-url '$escapedUrl' --obs-password '$escapedObs'"
-            $agentMode = "OBS WebSocket scenes only (WHIP for /watch — no live-webrtc)"
+            $agentMode = "OBS WebSocket scenes only (WHIP for /watch, no live-webrtc)"
         }
         $agentRunner = New-RunnerScript -Name "stk-agent" -WorkDir $agentDir -Commands @(
             "Write-Host 'Director Agent ($agentMode) match=$MatchId' -ForegroundColor Cyan"
@@ -383,6 +383,13 @@ STK_OBS_PASSWORD is empty. Live path needs real OBS (no silent --fake-obs).
         )
         Start-Process powershell -ArgumentList @("-NoExit", "-File", $agentRunner) | Out-Null
         Write-Host ("Started director-agent window ({0})" -f $agentMode) -ForegroundColor Green
+        if ($env:STK_LIVE_READ_TOKEN -and $env:STK_LIVE_REPO) {
+            $recv = Join-Path $Root "docs\launch\run\live-receive-laptop.ps1"
+            if (Test-Path $recv) {
+                Start-Process powershell -ArgumentList @("-NoExit", "-File", $recv) | Out-Null
+                Write-Host "Started live receiver (branch live)" -ForegroundColor Green
+            }
+        }
     }
     catch {
         Write-Host ("WARN: director-agent not started: {0}" -f $_.Exception.Message) -ForegroundColor Yellow
@@ -396,7 +403,7 @@ $cfgObj = [ordered]@{
     MatchId                  = $MatchId
     ServerId                 = $ServerId
     ProtocolVersion          = "1"
-    BridgeVersion            = "0.2.0"
+    BridgeVersion            = "0.3.11"
     HeartbeatIntervalSeconds = 15
     CommandListenHost        = "127.0.0.1"
     CommandListenPort        = [int]$bridgePort
@@ -443,12 +450,12 @@ if (-not $bridgeUp -and -not $SkipDsStart) {
     }
 }
 elseif ($bridgeUp) {
-    Write-Host "Bridge already up. If MatchId just changed - RESTART dedicated to reload config." -ForegroundColor Yellow
+        Write-Host "Bridge already up. MatchId in console (no restart): stk_matchid $MatchId" -ForegroundColor Yellow
 }
 
 Write-Host ""
 Write-Host "=== Ready (real Bridge, not Fake) ===" -ForegroundColor Green
-Write-Host "1. If Bridge still has old MatchId - restart the dedicated window."
+Write-Host "1. If Bridge still has old MatchId - dedicated console: stk_matchid $MatchId  (no restart)"
 Write-Host "2. In CS2:  connect 127.0.0.1:27015"
 Write-Host "3. Play a round (bots OK)."
 Write-Host "4. Score:   $apiBase/api/v1/matches/$MatchId"
@@ -459,7 +466,7 @@ Write-Host ""
 Write-Host "Commentator video (TZ011 WHIP canon):" -ForegroundColor Cyan
 Write-Host "  MediaMTX:  docker compose --env-file .env -f infra/platform/docker-compose.yml --profile whip up -d mediamtx"
 Write-Host "  WHIP URL:  POST $apiBase/api/v1/matches/$MatchId/whip-publish  (Bearer organizer)"
-Write-Host "  Then OBS → Stream → Service WHIP → paste whip_url + bearer → Start Streaming"
+Write-Host "  Then OBS: Stream, Service WHIP, paste whip_url + bearer, Start Streaming"
 Write-Host ("  Watch:     {0}/watch?token=<from staff commentator link>" -f $watchOrigin)
 Write-Host "  Fake path: /watch?media=fake  (only with --fake-webrtc agent)"
 if ($staff -and -not $staff.__error) {
@@ -491,7 +498,7 @@ if ($bridgeUp) {
             Write-Host "ERROR: expected role=stk-bridge (got $($h.role)) - Fake must not be on :$bridgePort" -ForegroundColor Red
         }
         if ($h.match_id -ne $MatchId -or $h.server_id -ne $ServerId) {
-            Write-Host "WARN: Bridge still has old ids - RESTART dedicated after config write." -ForegroundColor Red
+            Write-Host ("WARN: Bridge still has old ids. Dedicated console: stk_matchid {0} ; stk_serverid {1}" -f $MatchId, $ServerId) -ForegroundColor Red
         }
     }
     catch { }

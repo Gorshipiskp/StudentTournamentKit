@@ -17,6 +17,7 @@ TYPE_FORFEIT = "ForfeitMatch"
 TYPE_LOAD = "LoadMatch"
 TYPE_SNAPSHOT = "GetSnapshot"
 TYPE_ALLOWLIST = "SetPlayerAllowlist"
+TYPE_SPEC = "MoveToSpectator"
 
 
 @dataclass

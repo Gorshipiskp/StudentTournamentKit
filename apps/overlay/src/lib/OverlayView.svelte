@@ -8,13 +8,26 @@
   import BreakScene from './scenes/BreakScene.svelte';
   import WinnerScene from './scenes/WinnerScene.svelte';
   import EventFx from './scenes/EventFx.svelte';
+  import ActionFeed from './scenes/ActionFeed.svelte';
+  import SceneShutter from './scenes/SceneShutter.svelte';
+  import SeriesChrome from './scenes/SeriesChrome.svelte';
+  import { untrack } from 'svelte';
+  import {
+    applyDesiredScene,
+    idleShutter,
+    sceneShutterOpenMs,
+    tickShutter,
+    type SceneShutterState,
+  } from './sceneTransition';
 
   let {
     snapshot = null,
     connection = 'open',
+    delaySeconds = 0,
   }: {
     snapshot?: OverlaySnapshot | null;
     connection?: string;
+    delaySeconds?: number;
   } = $props();
 
   const snap = $derived(snapshot ?? emptyOverlaySnapshot());
@@ -35,20 +48,57 @@
       .join('; '),
   );
 
-  const scoreLive = $derived(
-    `${data.team_a.name} ${data.team_a.score} : ${data.team_b.score} ${data.team_b.name}`,
-  );
+  const scoreLive = $derived.by(() => {
+    const series = data.series;
+    if (series && (series.phase === 'duel' || series.phase === 'deathmatch')) {
+      return `${data.team_a.name} ${series.score.a} : ${series.score.b} ${data.team_b.name}`;
+    }
+    return `${data.team_a.name} ${data.team_a.score} : ${data.team_b.score} ${data.team_b.name}`;
+  });
 
-  const floatLogo = $derived(Boolean(branding?.logo_url) && scene === 'ingame');
   const showDebugChip = $derived(
     typeof location !== 'undefined' &&
       new URLSearchParams(location.search).has('debug'),
   );
   const liveFx = $derived(data.fx ?? null);
+  const liveAction = $derived(data.action ?? null);
+
+  let shutter = $state<SceneShutterState>(idleShutter('waiting'));
+  let primed = false;
+
+  $effect(() => {
+    const desired = scene;
+    if (!primed) {
+      shutter = idleShutter(desired);
+      primed = true;
+      return;
+    }
+    let current = untrack(() => applyDesiredScene(shutter, desired, performance.now()));
+    shutter = current;
+    if (current.phase === 'idle') return;
+
+    let cancelled = false;
+    let raf = 0;
+    const loop = (now: number) => {
+      if (cancelled) return;
+      current = tickShutter(current, now);
+      shutter = current;
+      if (current.phase !== 'idle') raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  });
+
+  const layoutScene = $derived(shutter.layoutScene || scene);
+  const shutterOpenMs = $derived(sceneShutterOpenMs(shutter.fromScene, shutter.toScene));
+  const floatLogo = $derived(Boolean(branding?.logo_url) && layoutScene === 'ingame');
 </script>
 
 <div
-  class="stage scene-{scene}"
+  class="stage scene-{layoutScene}"
   class:has-brand={Boolean(branding)}
   class:has-logo={Boolean(branding?.logo_url)}
   data-version={snap.version}
@@ -58,28 +108,40 @@
     <img class="brand-logo" src={branding!.logo_url!} alt="" />
   {/if}
 
-  {#key scene}
-    {#if scene === 'waiting'}
+  {#key layoutScene}
+    {#if layoutScene === 'waiting'}
       <WaitingScene {data} />
-    {:else if scene === 'intro'}
+    {:else if layoutScene === 'intro'}
       <IntroScene {data} />
-    {:else if scene === 'teams'}
+    {:else if layoutScene === 'teams'}
       <TeamsScene {data} />
-    {:else if scene === 'ingame'}
+    {:else if layoutScene === 'ingame'}
       <IngameScene {data} />
-    {:else if scene === 'break'}
+    {:else if layoutScene === 'break'}
       <BreakScene {data} />
-    {:else if scene === 'winner'}
+    {:else if layoutScene === 'winner'}
       <WinnerScene {data} />
     {:else}
       <IngameScene {data} />
     {/if}
   {/key}
 
+  <SeriesChrome {data} mode="notice" />
   <EventFx fx={liveFx} />
+  <ActionFeed action={liveAction} />
+  <SceneShutter
+    phase={shutter.phase}
+    fromScene={shutter.fromScene}
+    toScene={shutter.toScene}
+    openMs={shutterOpenMs}
+    logoUrl={branding?.logo_url ?? null}
+    watermark={wm}
+  />
 
   {#if showDebugChip}
-    <div class="scene-chip" aria-hidden="true">{scene} · v{snap.version}</div>
+    <div class="scene-chip" aria-hidden="true">
+      {scene} · v{snap.version}{delaySeconds > 0 ? ` · ${delaySeconds}с` : ''}
+    </div>
   {/if}
 
   <div class="sr-live" aria-live="polite">{scoreLive}</div>
@@ -94,7 +156,7 @@
   <div class="watermark" aria-hidden="true">{wm}</div>
 
   {#if connection !== 'open'}
-    <div class="conn" role="status" title={connection} aria-label="Нет связи с overlay">●</div>
+    <div class="conn" role="status" title="Нет связи с табло" aria-label="Нет связи с табло">●</div>
   {/if}
 </div>
 

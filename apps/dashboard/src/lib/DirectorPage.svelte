@@ -1,14 +1,24 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import SeriesCard from './SeriesCard.svelte';
+  import ServerDoor from './ServerDoor.svelte';
+  import { setLiveActionBusy } from '@stk/live-page';
   import {
     SCENES,
+    controlToken,
     getMatch,
     getMatchAudit,
     getMatchHealth,
     getOverlay,
     getProduction,
+    hideInviteInAddressBar,
     patchScene,
+    postServer,
+    postServerCancel,
     postOverride,
+    redeemInvite,
+    resolveInviteToken,
+    setDirectorToken,
     type AuditEntry,
     type HealthStatus,
     type MatchHealth,
@@ -28,6 +38,9 @@
   let health = $state<MatchHealth | null>(null);
   let audit = $state<AuditEntry[]>([]);
   let busy = $state(false);
+  $effect(() => {
+    setLiveActionBusy(busy);
+  });
   let loading = $state(true);
   let moreOpen = $state(false);
   let delayOpen = $state(false);
@@ -39,6 +52,14 @@
   let scoreB = $state('');
   let delayChecks = $state([false, false, false, false, false]);
   let delayPersistReady = $state(false);
+  let overlayDelayInput = $state(0);
+  let overlayDelayDirty = $state(false);
+  let canControl = $state(false);
+  let cancelArmed = $state(false);
+  let pageLive = true;
+  if (typeof window !== 'undefined') {
+    canControl = !!controlToken(matchId);
+  }
 
   const DELAY_KEY = () => `stk_director_delay_${matchId}`;
 
@@ -52,19 +73,28 @@
   };
 
   const HEALTH_LABEL: Record<HealthStatus, string> = {
-    HEALTHY: 'В порядке',
-    DEGRADED: 'Есть проблемы',
+    HEALTHY: 'Связь в порядке',
+    DEGRADED: 'Есть сбои',
     OFFLINE: 'Нет связи',
-    UNKNOWN: 'Неизвестно',
+    UNKNOWN: 'Проверяем',
   };
 
   const COMPONENT_LABEL: Record<string, string> = {
-    platform: 'Платформа',
-    agent: 'Агент',
+    platform: 'Сайт',
+    agent: 'Программа OBS',
     obs: 'OBS',
-    overlay: 'Overlay',
-    game_server: 'Сервер',
-    broadcast: 'Эфир',
+    overlay: 'Табло',
+    game_server: 'Игровой сервер',
+    broadcast: 'Картинка комментаторам',
+  };
+
+  const COMPONENT_HINT: Record<string, string> = {
+    platform: 'сайт не отвечает — обновите страницу чуть позже',
+    agent: 'запустите программу режиссёра на компьютере, где открыт OBS',
+    obs: 'откройте OBS и включите удалённое управление',
+    overlay: 'проверьте источник браузера с табло в OBS',
+    game_server: 'игровой сервер не отвечает',
+    broadcast: 'комментаторы без картинки — проверьте трансляцию из OBS',
   };
 
   const HEALTH_ROWS = [
@@ -91,6 +121,7 @@
     'judge.review_request': 'Разбор',
     'judge.review_resolve': 'Решение',
     'judge.forfeit': 'Тех. пор.',
+    'match.cancelled': 'Матч отменён',
     'system.round_end': 'Раунд',
   };
 
@@ -98,6 +129,7 @@
     if (s === 'live') return 'Идёт';
     if (s === 'completed') return 'Завершён';
     if (s === 'forfeited') return 'Тех. поражение';
+    if (s === 'cancelled') return 'Отменён';
     if (s === 'pending' || s === 'created' || s === 'ready') return 'Ожидает';
     return s;
   }
@@ -116,15 +148,68 @@
         getMatchHealth(matchId),
         getMatchAudit(matchId, 20),
       ]);
+      if (!pageLive) return;
       match = m;
       production = p;
       overlay = o;
       health = h;
       audit = a.items;
     } catch (e) {
+      if (!pageLive) return;
       toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
     } finally {
-      loading = false;
+      if (pageLive) loading = false;
+    }
+  }
+
+  async function cancelMatch() {
+    if (!canControl || busy) return;
+    if (!cancelArmed) {
+      cancelArmed = true;
+      return;
+    }
+    busy = true;
+    try {
+      const data = await postServerCancel(matchId, controlToken(matchId));
+      toastOk(data.duplicate ? 'Матч уже отменён' : 'Матч отменён. Победителя нет.');
+      cancelArmed = false;
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function setServer(action: 'pause' | 'resume' | 'break' | 'return') {
+    if (!canControl || busy) return;
+    busy = true;
+    try {
+      const data = await postServer(matchId, action, controlToken(matchId));
+      if (!data.confirmed) {
+        toastErr('Сервер не ответил');
+        return;
+      }
+      if (action === 'break') {
+        toastOk(
+          data.scene_live
+            ? 'Перерыв. Игра стоит.'
+            : 'Игра стоит. Картинка в OBS не сменилась.',
+        );
+      } else if (action === 'return') {
+        toastOk(
+          data.scene_live
+            ? 'Игра идёт.'
+            : 'Пауза снята. Картинка в OBS не сменилась.',
+        );
+      } else {
+        toastOk(action === 'pause' ? 'Игра на паузе' : 'Пауза снята');
+      }
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
     }
   }
 
@@ -206,11 +291,28 @@
     }
   }
 
+  async function setOverlayDelay() {
+    busy = true;
+    const seconds = Number(overlayDelayInput);
+    const value = Number.isFinite(seconds) ? Math.min(8, Math.max(0, seconds)) : 0;
+    overlayDelayInput = value;
+    try {
+      overlay = await postOverride(matchId, { overlay_delay_seconds: value });
+      overlayDelayDirty = false;
+      toastOk(value > 0 ? `Табло сдвинуто на ${value} с` : 'Табло без сдвига');
+      void refresh();
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
   async function setAutoMvp(on: boolean) {
     busy = true;
     try {
       overlay = await postOverride(matchId, { auto_mvp: on });
-      toastOk(on ? 'Авто-MVP включён' : 'Авто-MVP выключен');
+      toastOk(on ? 'MVP после раунда включён' : 'MVP после раунда выключен');
       void refresh();
     } catch (e) {
       toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
@@ -237,10 +339,13 @@
       window.location.port === '8080' || window.location.port === '80' || window.location.port === ''
         ? window.location.origin
         : 'http://127.0.0.1:5173';
-    const url = `${origin}/overlay/${encodeURIComponent(matchId)}`;
+    const delay = overlay?.data?.overlay_delay_seconds;
+    const qs =
+      typeof delay === 'number' && delay > 0 ? `?delay=${encodeURIComponent(String(delay))}` : '';
+    const url = `${origin}/overlay/${encodeURIComponent(matchId)}${qs}`;
     try {
       await navigator.clipboard.writeText(url);
-      toastOk('Ссылка скопирована');
+      toastOk('Ссылка табло скопирована');
     } catch {
       toastErr('Не удалось скопировать');
     }
@@ -257,13 +362,39 @@
       /* ignore */
     }
     delayPersistReady = true;
-    void refresh(true);
+    pageLive = true;
+
+    void (async () => {
+      const invite = resolveInviteToken(window.location.search, window.location.hash);
+      if (invite) {
+        try {
+          const redeemed = await redeemInvite(invite);
+          if (!pageLive) return;
+          hideInviteInAddressBar();
+          if (redeemed.match_id !== matchId) {
+            toastErr('Ссылка режиссёра от другого матча');
+          } else if (!redeemed.caps.includes('director.control')) {
+            toastErr('В этой ссылке нет прав режиссёра');
+          } else {
+            setDirectorToken(matchId, redeemed.access_token);
+          }
+        } catch (e) {
+          if (!pageLive) return;
+          toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+        }
+      }
+      if (!pageLive) return;
+      canControl = !!controlToken(matchId);
+      await refresh(true);
+    })();
+
     const poll = setInterval(() => void refresh(), 2500);
 
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!canControl) return;
       const n = Number(e.key);
       if (n >= 1 && n <= SCENES.length) {
         e.preventDefault();
@@ -277,6 +408,7 @@
     };
     window.addEventListener('keydown', onKey);
     return () => {
+      pageLive = false;
       clearInterval(poll);
       window.removeEventListener('keydown', onKey);
     };
@@ -296,6 +428,16 @@
       : 'auto',
   );
   const autoMvp = $derived(overlay?.data?.auto_mvp !== false);
+  const overlayDelayLive = $derived(
+    typeof overlay?.data?.overlay_delay_seconds === 'number'
+      ? overlay.data.overlay_delay_seconds
+      : 0,
+  );
+
+  $effect(() => {
+    if (overlayDelayDirty) return;
+    overlayDelayInput = overlayDelayLive;
+  });
   const overall = $derived(health?.overall ?? null);
   const agentOffline = $derived(
     health?.components.agent.status === 'OFFLINE' ||
@@ -321,14 +463,57 @@
     }),
   );
 
+  const hintWarn = $derived(!canControl || agentOffline || (!!health && !obsOk));
+
+  const broadcastLine = $derived.by(() => {
+    if (desired === '—') return 'Картинка эфира ещё загружается';
+    if (!sceneSynced) {
+      return `Нужна сцена «${sceneRu(String(desired))}», в OBS пока «${sceneRu(String(actual))}»`;
+    }
+    return `На эфире: ${sceneRu(String(desired))}`;
+  });
+
+  const nextHint = $derived.by(() => {
+    if (loading && !match) return '';
+    if (!canControl) {
+      return 'Сцены и табло закрыты. Откройте страницу по ссылке от организатора или войдите в админку в этом браузере.';
+    }
+    if (agentOffline) {
+      return 'Дальше: на компьютере с OBS запустите программу режиссёра — иначе кнопки сцен не дойдут до эфира.';
+    }
+    if (health && !obsOk) {
+      return 'Дальше: откройте OBS и включите удалённое управление. Без этого сцены не переключатся.';
+    }
+    if (match?.status === 'completed' || match?.status === 'forfeited') {
+      return 'Матч закончен. Можно нажать «Победитель» или оставить текущую сцену.';
+    }
+    if (!sceneSynced) {
+      return `Ждём OBS: выбрано «${sceneRu(String(desired))}», на эфире пока «${sceneRu(String(actual))}».`;
+    }
+    if (match?.status === 'live' && desired === 'waiting') {
+      return 'Матч уже идёт — нажмите «Игра», чтобы зрители видели табло и карту.';
+    }
+    if (match?.status === 'live' && desired === 'ingame') {
+      return 'Эфир в игре. Клавиши 1–6 или кнопки — смена картины. Карточки и лучший игрок — ниже.';
+    }
+    if (
+      match?.status === 'pending' ||
+      match?.status === 'created' ||
+      match?.status === 'ready'
+    ) {
+      return 'Матч ещё не идёт. Для проверки эфира — «Ожидание» или «Интро»; когда игроки в CS2 — «Игра».';
+    }
+    return `Сейчас на эфире «${sceneRu(String(desired))}». Нажмите другую сцену, когда нужно переключить картину.`;
+  });
+
   const recentAudit = $derived(audit.slice(0, 12));
 
   const delayChecklist = [
     'OBS → Дополнительно → Задержка трансляции',
-    'Значение как целевая задержка выше',
-    'Комментаторам — без этой задержки',
-    'Проверь stream key Twitch',
-    'Пробный выход / запись с delay',
+    'Поставьте ту же задержку, что указана для матча',
+    'Комментаторам эту задержку не включать',
+    'Проверьте ключ трансляции Twitch',
+    'Пробный выход или запись с задержкой',
   ] as const;
 
   function formatAuditTime(iso: string | null): string {
@@ -358,7 +543,7 @@
   <div class="shell">
     <header class="top">
       <div>
-        <p class="eyebrow muted">Режиссёр</p>
+        <p class="eyebrow muted">Пульт эфира</p>
         <h1 class="display">
           {#if match && overlay}
             {overlay.data.team_a.name}
@@ -374,13 +559,10 @@
           {#if match}
             {matchStatusLabel(match.status)}
             {#if match.map} · {match.map}{/if}
-            · р. {match.round}
-          {/if}
-          · сцена <strong>{sceneRu(String(desired))}</strong>
-          {#if !sceneSynced}
-            <span class="warn-t">(OBS: {sceneRu(String(actual))})</span>
+            · раунд {match.round}
           {/if}
         </p>
+        <p class="air" class:lag={!sceneSynced} role="status">{broadcastLine}</p>
       </div>
       <div class="top-actions">
         {#if overall}
@@ -394,12 +576,10 @@
     {/if}
 
     {#if loading && !match}
-      <p class="loading muted">Загрузка…</p>
+      <p class="loading muted">Загружаем эфир…</p>
     {:else}
-      {#if agentOffline}
-        <p class="callout warn" role="status">Агент не подключён — сцены в OBS не сменятся. Запусти Agent.</p>
-      {:else if health && !obsOk}
-        <p class="callout warn" role="status">OBS не на связи. Проверь WebSocket или Fake OBS.</p>
+      {#if nextHint}
+        <p class="next-hint" class:warn={hintWarn} role="status">{nextHint}</p>
       {/if}
 
       {#if match?.judge_banner}
@@ -407,13 +587,14 @@
       {/if}
 
       <section class="scenes" aria-label="Сцена эфира">
+        <h2>Какая картина на эфире</h2>
         <div class="scene-row">
           {#each SCENES as scene, i}
             <button
               type="button"
               class="scene-btn"
               class:active={desired === scene}
-              disabled={busy}
+              disabled={busy || !canControl}
               onclick={() => setScene(scene)}
             >
               <span class="k" aria-hidden="true">{i + 1}</span>
@@ -421,59 +602,108 @@
             </button>
           {/each}
         </div>
-        <p class="hint muted">Клавиши 1–6 · смена сцены в OBS через агент</p>
+        <p class="hint muted">Клавиши 1–6 — то же, что кнопки. Картина в OBS меняется через программу на этом компьютере.</p>
       </section>
+
+      <section class="server" aria-label="Сервер">
+        <h2>Сервер</h2>
+        <div class="server-row">
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('pause')}>Пауза</button>
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('resume')}>Снять паузу</button>
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('break')}>Перерыв</button>
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('return')}>Вернуть игру</button>
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={cancelMatch}>
+            {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
+          </button>
+        </div>
+        <p class="hint muted">Пауза останавливает игру. Перерыв ещё просит картинку «перерыв». Если OBS молчит, игра всё равно стоит.</p>
+      </section>
+
+      <section class="door-block" aria-label="Кого пускаем на сервер">
+        <h2>Кого пускаем на сервер</h2>
+        <ServerDoor {matchId} token={controlToken(matchId)} editStaff={false} />
+      </section>
+
+      <SeriesCard {matchId} token={controlToken(matchId)} />
 
       <section class="cards-mode" aria-label="Карточки игроков">
         <h2>Карточки игроков</h2>
-        <p class="hint muted">Авто — полоска только пока идёт закупка</p>
+        <p class="hint muted">Авто — полоска состава только пока идёт закупка. В раунде экран не загораживает.</p>
         <div class="scene-row cards-row">
           <button
             type="button"
             class="scene-btn"
             class:active={cardMode === 'hidden'}
-            disabled={busy}
+            disabled={busy || !canControl}
             onclick={() => setCardMode('hidden')}>Скрыть</button
           >
           <button
             type="button"
             class="scene-btn"
             class:active={cardMode === 'auto'}
-            disabled={busy}
+            disabled={busy || !canControl}
             onclick={() => setCardMode('auto')}>Авто (закупка)</button
           >
           <button
             type="button"
             class="scene-btn"
             class:active={cardMode === 'always'}
-            disabled={busy}
+            disabled={busy || !canControl}
             onclick={() => setCardMode('always')}>Всегда</button
           >
         </div>
       </section>
 
-      <section class="cards-mode" aria-label="MVP раунда">
-        <h2>MVP раунда</h2>
-        <p class="hint muted">После раунда фото и ник лучшего. Победу стороны не прячем.</p>
+      <section class="cards-mode" aria-label="Лучший игрок раунда">
+        <h2>Лучший игрок раунда</h2>
+        <p class="hint muted">После раунда — фото и ник. Победу стороны не прячем.</p>
         <div class="scene-row cards-row">
           <button
             type="button"
             class="scene-btn"
             class:active={autoMvp}
-            disabled={busy}
-            onclick={() => setAutoMvp(true)}>Авто-MVP вкл</button
+            disabled={busy || !canControl}
+            onclick={() => setAutoMvp(true)}>После раунда</button
           >
           <button
             type="button"
             class="scene-btn"
             class:active={!autoMvp}
-            disabled={busy}
-            onclick={() => setAutoMvp(false)}>Авто-MVP выкл</button
+            disabled={busy || !canControl}
+            onclick={() => setAutoMvp(false)}>Не показывать</button
           >
-          <button type="button" class="scene-btn" disabled={busy} onclick={() => hideMvpNow()}
-            >Скрыть MVP</button
+          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => hideMvpNow()}
+            >Убрать сейчас</button
           >
         </div>
+      </section>
+
+      <section class="cards-mode" aria-label="Сдвиг табло">
+        <h2>Сдвиг табло относительно картинки</h2>
+        <p class="hint muted">
+          Счёт, карточки и лучший игрок едут вместе. На выезде 2–3 с, если табличка раньше игры. На
+          одном компьютере — 0. Минута Twitch — в «Дополнительно», это другая задержка.
+        </p>
+        <form
+          class="delay-form"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void setOverlayDelay();
+          }}
+        >
+          <label class="field">
+            Секунды
+            <input
+              type="number"
+              min="0"
+              max="8"
+              step="0.5"
+              bind:value={overlayDelayInput}
+              oninput={() => (overlayDelayDirty = true)}
+            />
+          </label>
+          <button type="submit" class="btn btn-primary" disabled={busy || !canControl}>Применить</button>
+        </form>
       </section>
 
       {#if problems.length > 0}
@@ -485,6 +715,9 @@
               <li>
                 <span class="dot status-{row.status}"></span>
                 {COMPONENT_LABEL[key] || key}: {HEALTH_LABEL[row.status]}
+                {#if COMPONENT_HINT[key]}
+                  <span class="muted"> — {COMPONENT_HINT[key]}</span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -492,14 +725,14 @@
       {/if}
 
       <button type="button" class="more-toggle" aria-expanded={moreOpen} onclick={() => openMore()}>
-        {moreOpen ? 'Скрыть дополнительно' : 'Дополнительно — табло, задержка, журнал'}
+        {moreOpen ? 'Скрыть дополнительно' : 'Дополнительно — табло, Twitch, журнал'}
       </button>
 
       {#if moreOpen}
         <section class="more">
           <div class="block">
             <h2>Правка табло</h2>
-            <p class="hint muted">Временные имена и счёт только на эфире</p>
+            <p class="hint muted">Временные имена и счёт только на картинке эфира, в сетке не меняются</p>
             <form
               class="override"
               onsubmit={(e) => {
@@ -512,12 +745,12 @@
               <label class="field">Счёт A <input bind:value={scoreA} type="number" min="0" /></label>
               <label class="field">Счёт B <input bind:value={scoreB} type="number" min="0" /></label>
               <div class="row-actions">
-                <button type="submit" class="btn btn-primary" disabled={busy}>Применить</button>
-                <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => clearOverride()}
+                <button type="submit" class="btn btn-primary" disabled={busy || !canControl}>Применить</button>
+                <button type="button" class="btn btn-ghost" disabled={busy || !canControl} onclick={() => clearOverride()}
                   >Сбросить</button
                 >
                 <button type="button" class="btn btn-ghost" onclick={() => copyOverlayUrl()}
-                  >Ссылка overlay</button
+                  >Скопировать ссылку табло</button
                 >
               </div>
             </form>
@@ -530,7 +763,7 @@
               aria-expanded={delayOpen}
               onclick={() => (delayOpen = !delayOpen)}
             >
-              Задержка Twitch · {delayLabel} · {delayDone}/{delayChecklist.length}
+              Задержка Twitch · {delayLabel} · отмечено {delayDone} из {delayChecklist.length}
               <span>{delayOpen ? '▴' : '▾'}</span>
             </button>
             {#if delayOpen}
@@ -558,7 +791,7 @@
           <div class="block">
             <h2>Журнал</h2>
             {#if recentAudit.length === 0}
-              <p class="muted">Пока пусто</p>
+              <p class="muted">Пока нет записей — действия появятся здесь.</p>
             {:else}
               <ul class="audit">
                 {#each recentAudit as entry (entry.id)}
@@ -625,11 +858,27 @@
     margin: 0.35rem 0 0;
     font-size: 0.9rem;
   }
-  .sub strong {
+  .air {
+    margin: 0.45rem 0 0;
+    font-size: 0.95rem;
+    line-height: 1.35;
     color: var(--text);
   }
-  .warn-t {
+  .air.lag {
     color: var(--warn);
+  }
+  .next-hint {
+    margin: 0 0 0.85rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-input, var(--bg-elevated));
+    font-size: 0.92rem;
+    line-height: 1.4;
+  }
+  .next-hint.warn {
+    border-left: 2px solid var(--warn);
+    background: var(--warn-muted);
   }
   .pill {
     display: inline-block;
@@ -670,8 +919,34 @@
   .scenes {
     margin-bottom: 1rem;
   }
+  .scenes h2 {
+    margin: 0 0 0.45rem;
+    font-size: 0.92rem;
+  }
   .cards-mode {
     margin-bottom: 1rem;
+  }
+  .delay-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.55rem;
+    margin-top: 0.55rem;
+  }
+  .delay-form .field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--text-dim);
+  }
+  .delay-form input {
+    width: 6.5rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
   }
   .cards-mode h2 {
     margin: 0 0 0.35rem;
@@ -679,6 +954,11 @@
   }
   .cards-row {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .server-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
   }
   .scene-row {
     display: grid;

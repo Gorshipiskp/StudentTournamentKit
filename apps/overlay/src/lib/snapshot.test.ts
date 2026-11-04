@@ -190,6 +190,44 @@ describe('parseOverlaySnapshot', () => {
     expect(snap.data.fx?.timer_sec).toBe(40);
   });
 
+  it('parses kill ticker without dropping bomb fx', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 6,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 1 },
+        team_b: { name: 'B', score: 0 },
+        watermark: { text: 'STP', visible: true },
+        fx: {
+          kind: 'bomb_planted',
+          at: '2026-08-12T12:00:00.000Z',
+          ttl_ms: 45000,
+          seq: 9,
+          label: 'Бомба заложена',
+          timer_sec: 40,
+        },
+        action: {
+          kind: 'kill',
+          at: '2026-08-12T12:00:01.000Z',
+          ttl_ms: 2400,
+          seq: 10,
+          label: 'Frost — Ash',
+          headshot: true,
+          weapon: 'ak47',
+          attacker_name: 'Frost',
+          victim_name: 'Ash',
+        },
+      },
+    });
+    expect(snap.data.fx?.kind).toBe('bomb_planted');
+    expect(snap.data.action?.kind).toBe('kill');
+    expect(snap.data.action?.headshot).toBe(true);
+    expect(snap.data.action?.attacker_name).toBe('Frost');
+  });
+
   it('parses mvp fields on round_win without dropping kind', () => {
     const snap = parseOverlaySnapshot({
       protocol: 1,
@@ -223,6 +261,66 @@ describe('parseOverlaySnapshot', () => {
     const snap = emptyOverlaySnapshot('m_x');
     expect(snap.match_id).toBe('m_x');
     expect(snap.data.scene).toBe('waiting');
+  });
+
+  it('parses overlay_delay_seconds when present', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 0 },
+        team_b: { name: 'B', score: 0 },
+        overlay_delay_seconds: 2.5,
+      },
+    });
+    expect(snap.data.overlay_delay_seconds).toBe(2.5);
+  });
+
+  it('keeps a duel block and ignores a broken one', () => {
+    const snap = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 0 },
+        team_b: { name: 'B', score: 0 },
+        series: {
+          version: 3,
+          phase: 'duel',
+          duel: 1,
+          score: { a: 2, b: 1 },
+          players: { a: { name: 'Ник' }, b: null },
+          maps: [{ name: 'de_mirage', state: 'pool' }],
+          rounds_played: 3,
+          side: null,
+          side_team: null,
+          ot: 'none',
+          notice: { text: 'раунд не засчитан', ttl_ms: 5000 },
+          due: null,
+          upcoming: { end: 3, count: 3, left: 0 },
+        },
+      },
+    });
+    expect(snap.data.series?.score).toEqual({ a: 2, b: 1 });
+    expect(snap.data.series?.notice?.text).toBe('раунд не засчитан');
+    const plain = parseOverlaySnapshot({
+      protocol: 1,
+      type: 'overlay.snapshot',
+      match_id: 'm_1',
+      version: 1,
+      data: {
+        scene: 'ingame',
+        team_a: { name: 'A', score: 0 },
+        team_b: { name: 'B', score: 0 },
+        series: { phase: 1 },
+      },
+    });
+    expect(plain.data.series).toBeUndefined();
   });
 });
 

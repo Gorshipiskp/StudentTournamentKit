@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domain.match.series import overlay_block
 from app.domain.overlay.entities import (
     DEFAULT_TEAM_A_NAME,
     DEFAULT_TEAM_B_NAME,
@@ -21,6 +22,7 @@ def merge_overlay_data(
     branding: dict[str, Any] | None = None,
     tournament_name: str | None = None,
     live_fx: dict[str, Any] | None = None,
+    live_action: dict[str, Any] | None = None,
     player_cards: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
@@ -29,6 +31,7 @@ def merge_overlay_data(
     Watermark always visible (no disable flag).
     Branding is additive (logo_url / colors) — never hides watermark.
     live_fx is ephemeral broadcast chrome (bomb / round win); optional.
+    live_action is the kill ticker; optional and independent of live_fx.
     """
     overrides = dict(manual_overrides or {})
     score = match_public.get("score") or {}
@@ -74,8 +77,45 @@ def merge_overlay_data(
         data["branding"] = branding
     if live_fx:
         data["fx"] = live_fx
+    if live_action:
+        data["action"] = live_action
     data["player_cards"] = overlay_player_cards_block(
         player_cards,
         resolve_player_cards_mode(overrides),
     )
+    delay = _overlay_delay_seconds(overrides)
+    if delay is not None:
+        data["overlay_delay_seconds"] = delay
+    raw_series = match_public.get("series")
+    block = overlay_block(raw_series if isinstance(raw_series, dict) else None)
+    if block:
+        data["series"] = block
     return data
+
+
+def resolved_overlay_delay_seconds(
+    *,
+    data: dict[str, Any] | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> float:
+    """Same number overlay snapshot uses (0–8). Missing → 0 (local, no SRT lag)."""
+    if isinstance(data, dict) and "overlay_delay_seconds" in data:
+        return _clamp_overlay_delay(data["overlay_delay_seconds"])
+    n = _overlay_delay_seconds(overrides or {})
+    return 0.0 if n is None else n
+
+
+def _overlay_delay_seconds(overrides: dict[str, Any]) -> float | None:
+    if "overlay_delay_seconds" not in overrides:
+        return None
+    return _clamp_overlay_delay(overrides["overlay_delay_seconds"])
+
+
+def _clamp_overlay_delay(value: Any) -> float:
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if n != n or n < 0:
+        return 0.0
+    return min(n, 8.0)

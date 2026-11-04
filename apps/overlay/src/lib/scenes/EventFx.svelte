@@ -1,14 +1,30 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { OverlayFx } from '../snapshot';
+  import {
+    defuseProgress,
+    defuseSeconds,
+    formatC4Clock,
+    formatDefuseClock,
+    secondsLeft,
+    shouldResumePlantAfterDefuse,
+  } from '../bombClock';
 
   let { fx }: { fx: OverlayFx | null } = $props();
 
   let visible = $state(false);
   let shown = $state<OverlayFx | null>(null);
   let remaining = $state<number | null>(null);
+  let defuseLeft = $state<number | null>(null);
+  let c4Left = $state<number | null>(null);
   let hideTimer: number | undefined;
   let tickTimer: number | undefined;
+
+  let plantAt = $state<number | null>(null);
+  let plantDur = $state<number | null>(null);
+  let plantSite = $state<string | number | null>(null);
+  let defuseAt = $state<number | null>(null);
+  let defuseDur = $state<number | null>(null);
 
   const SPARKS = Array.from({ length: 18 }, (_, i) => i);
 
@@ -19,30 +35,124 @@
     tickTimer = undefined;
   }
 
+  function clearPlant() {
+    plantAt = null;
+    plantDur = null;
+    plantSite = null;
+    defuseAt = null;
+    defuseDur = null;
+    defuseLeft = null;
+    c4Left = null;
+  }
+
+  function rememberPlant(next: OverlayFx, now: number) {
+    const parsed = Date.parse(next.at);
+    plantAt = Number.isFinite(parsed) ? parsed : now;
+    plantDur = next.timer_sec && next.timer_sec > 0 ? next.timer_sec : 40;
+    if (next.site != null) plantSite = next.site;
+  }
+
+  function plantedCard(seq: number, now: number): OverlayFx {
+    return {
+      kind: 'bomb_planted',
+      at: plantAt ? new Date(plantAt).toISOString() : new Date(now).toISOString(),
+      ttl_ms: 45_000,
+      seq,
+      label: 'Бомба заложена',
+      timer_sec: plantDur ?? 40,
+      site: plantSite,
+    };
+  }
+
+  function startTick() {
+    const update = () => {
+      const now = Date.now();
+      if (plantAt != null && plantDur != null) {
+        c4Left = secondsLeft(plantAt, plantDur, now);
+      } else {
+        c4Left = null;
+      }
+      if (shown?.kind === 'bomb_defusing' && defuseAt != null && defuseDur != null) {
+        defuseLeft = secondsLeft(defuseAt, defuseDur, now);
+        remaining = defuseLeft;
+        const overshoot = now - (defuseAt + defuseDur * 1000);
+        if (shouldResumePlantAfterDefuse(defuseLeft, overshoot)) {
+          defuseAt = null;
+          defuseDur = null;
+          defuseLeft = null;
+          shown = plantedCard(shown.seq, now);
+          remaining = c4Left;
+        }
+      } else {
+        defuseLeft = null;
+        remaining = c4Left;
+      }
+    };
+    update();
+    tickTimer = window.setInterval(update, 50);
+  }
+
   function applyFx(next: OverlayFx | null) {
     clearTimers();
     remaining = null;
+    defuseLeft = null;
     if (!next) {
       visible = false;
       shown = null;
+      clearPlant();
       return;
     }
 
+    const now = Date.now();
     const ttl = Math.max(800, next.ttl_ms || 4000);
-    shown = next;
-    visible = true;
 
-    if (next.kind === 'bomb_planted' && next.timer_sec) {
-      const plantedAt = Date.parse(next.at);
-      const base = Number.isFinite(plantedAt) ? plantedAt : Date.now();
-      const update = () => {
-        const elapsed = (Date.now() - base) / 1000;
-        remaining = Math.max(0, Math.ceil(next.timer_sec! - elapsed));
-      };
-      update();
-      tickTimer = window.setInterval(update, 200);
+    if (next.kind === 'bomb_planted') {
+      rememberPlant(next, now);
+      defuseAt = null;
+      defuseDur = null;
+      shown = next;
+      visible = true;
+      startTick();
+      return;
     }
 
+    if (next.kind === 'bomb_defusing') {
+      if (plantAt == null) {
+        const left = next.plant_timer_sec && next.plant_timer_sec > 0 ? next.plant_timer_sec : 40;
+        plantAt = now;
+        plantDur = left;
+        if (next.site != null) plantSite = next.site;
+      }
+      const parsed = Date.parse(next.at);
+      defuseAt = Number.isFinite(parsed) ? parsed : now;
+      defuseDur =
+        next.timer_sec === 5 || next.timer_sec === 10
+          ? next.timer_sec
+          : defuseSeconds(next.has_kit);
+      shown = next;
+      visible = true;
+      startTick();
+      return;
+    }
+
+    if (next.kind === 'bomb_defuse_abort') {
+      defuseAt = null;
+      defuseDur = null;
+      defuseLeft = null;
+      if (plantAt == null && next.timer_sec && next.timer_sec > 0) {
+        plantAt = now;
+        plantDur = next.timer_sec;
+      }
+      if (next.site != null) plantSite = next.site;
+      shown = plantedCard(next.seq, now);
+      visible = true;
+      startTick();
+      return;
+    }
+
+    clearPlant();
+    shown = next;
+    visible = true;
     hideTimer = window.setTimeout(() => {
       visible = false;
       remaining = null;
@@ -81,6 +191,11 @@
       : shown?.side === 'team_b'
         ? 'Террористы'
         : 'Раунд завершён',
+  );
+  const barPct = $derived(
+    shown?.kind === 'bomb_defusing' && defuseLeft != null && defuseDur
+      ? defuseProgress(defuseLeft, defuseDur) * 100
+      : 0,
   );
 </script>
 
@@ -138,15 +253,23 @@
             <p class="eyebrow">C4</p>
             <p class="title">{shown.label}</p>
             {#if remaining != null}
-              <p class="timer tabular">{remaining}<span>с</span></p>
+              <p class="timer tabular">{formatC4Clock(remaining)}<span>с</span></p>
             {/if}
-            {#if shown.site != null}
-              <p class="meta">Сайт {shown.site}</p>
+            {#if shown.site != null || plantSite != null}
+              <p class="meta">Сайт {shown.site ?? plantSite}</p>
             {/if}
           {:else if shown.kind === 'bomb_defusing'}
-            <div class="pulse-bar" aria-hidden="true"></div>
+            <div class="defuse-track" aria-hidden="true">
+              <span class="defuse-fill" style="width: {barPct}%"></span>
+            </div>
             <p class="eyebrow">Дефьюз</p>
-            <p class="title">{shown.has_kit ? 'С китом' : 'Без кита'}</p>
+            {#if defuseLeft != null}
+              <p class="timer tabular defuse">{formatDefuseClock(defuseLeft)}<span>с</span></p>
+            {/if}
+            <p class="title kit">{shown.has_kit ? 'С китом · 5 с' : 'Без кита · 10 с'}</p>
+            {#if c4Left != null}
+              <p class="meta">C4 {formatC4Clock(c4Left)}с</p>
+            {/if}
           {:else if shown.kind === 'bomb_defused'}
             <div class="ok-flash" aria-hidden="true"></div>
             <p class="eyebrow">CT</p>
@@ -506,6 +629,34 @@
 
   .ring.delay {
     animation-delay: 0.45s;
+  }
+
+  .timer.defuse {
+    color: #8ec4f0;
+  }
+
+  .title.kit {
+    font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: rgba(255, 248, 235, 0.78);
+  }
+
+  .defuse-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 3px;
+    background: rgba(255, 248, 235, 0.12);
+  }
+
+  .defuse-fill {
+    display: block;
+    height: 100%;
+    background: #8ec4f0;
+    box-shadow: 0 0 10px rgba(142, 196, 240, 0.55);
+    transition: width 0.05s linear;
   }
 
   .pulse-bar {

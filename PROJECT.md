@@ -7,12 +7,13 @@
 
 ## Быстрый старт
 
-1. [overview/product.md](overview/product.md) — что строим
-2. [docs/VISION.md](docs/VISION.md) — согласованное видение (полный лог калибровки)
-3. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — техническая архитектура
-4. [docs/ROADMAP.md](docs/ROADMAP.md) — этапы поставки
-5. [AGENTS.md](AGENTS.md) — ИИ-команда в Cursor
-6. [workers/sprint/CURRENT.md](workers/sprint/CURRENT.md) — активный спринт
+1. [docs/launch/README.md](docs/launch/README.md) — **запуск по ролям** (сценарии + скрипты)
+2. [overview/product.md](overview/product.md) — что строим
+3. [docs/VISION.md](docs/VISION.md) — согласованное видение (полный лог калибровки)
+4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — техническая архитектура
+5. [docs/ROADMAP.md](docs/ROADMAP.md) — этапы поставки
+6. [AGENTS.md](AGENTS.md) — ИИ-команда в Cursor
+7. [workers/sprint/CURRENT.md](workers/sprint/CURRENT.md) — активный спринт
 
 ---
 
@@ -50,10 +51,12 @@ verify_command: TBD (scripts/verify.ps1)
 
 | Компонент | Где |
 |-----------|-----|
-| MySQL | **Рабочая:** удалённая managed MySQL (Timeweb / `*.twc1.net`), схема до `0006_demo_files`. Параметры только в `.env`. Локальный compose-MySQL — запасной. См. [infra/platform/README.md](infra/platform/README.md) |
-| Platform STK | Временный VPS на турнир |
-| CS2 server | Временный VPS на турнир |
-| OBS + CS2 + Director Agent | Ноутбук режиссёра |
+| MySQL | **Рабочая:** удалённая managed MySQL (Timeweb). Параметры только в `.env`. Локальный compose-MySQL — запасной. См. [infra/platform/README.md](infra/platform/README.md) |
+| Platform STK + MediaMTX | VPS-A на турнир (лучше не гасить) |
+| CS2 dedicated | VPS-B из снимка диска; снос на ночь |
+| OBS эфира + Agent | ПК с GPU (не CS2) |
+| CS2 spectator + пульт | ПК режиссёра (другой город) |
+| Выездной эфир от А до Я | [docs/TOURNAMENT-BROADCAST.md](docs/TOURNAMENT-BROADCAST.md) |
 
 ---
 
@@ -83,6 +86,9 @@ verify_command: TBD (scripts/verify.ps1)
 | Roadmap | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Исходный brief | [docs/TECH-LEAD-BRIEF.md](docs/TECH-LEAD-BRIEF.md) |
 | ТЗ | [tasks/](tasks/README.md) |
+| Выездной эфир | [docs/TOURNAMENT-BROADCAST.md](docs/TOURNAMENT-BROADCAST.md) |
+| Выездной эфир — техника | [docs/TOURNAMENT-BROADCAST-IMPL.md](docs/TOURNAMENT-BROADCAST-IMPL.md) |
+| Рофл 18+ · донаты · хаос | [docs/CHAOS-TOURNAMENT.md](docs/CHAOS-TOURNAMENT.md) · ТЗ [018](tasks/018_CHAOS-DONATIONS.md) |
 
 ---
 

@@ -7,22 +7,28 @@ from typing import Any
 from app.application.commands.rebuild_overlay import rebuild_overlay_snapshot
 from app.application.unit_of_work import UnitOfWork
 from app.domain.overlay.live_fx import (
+    ACTION_EVENT_TYPES,
     FX_EVENT_TYPES,
     auto_mvp_enabled,
+    build_live_action,
     build_live_fx,
     prepare_round_win_mvp,
 )
 from app.domain.overlay.player_cards import platform_players_by_steam
 
-# Client-facing kind → ingest event_type for build_live_fx
+# Client-facing kind → ingest event_type
 _KIND_TO_EVENT: dict[str, str] = {
     "round_win": "round_end",
     "round_end": "round_end",
     "bomb_planted": "bomb_planted",
     "bomb_defusing": "bomb_defuse_start",
     "bomb_defuse_start": "bomb_defuse_start",
+    "bomb_defuse_abort": "bomb_defuse_abort",
     "bomb_defused": "bomb_defused",
     "bomb_exploded": "bomb_exploded",
+    "kill": "player_death",
+    "ace": "player_death",
+    "player_death": "player_death",
 }
 
 
@@ -39,10 +45,14 @@ def apply_overlay_fx(
     mvp_name: str | None = None,
     mvp_reason: str | None = None,
     mvp_steam_id: str | None = None,
+    attacker_name: str | None = None,
+    victim_name: str | None = None,
+    weapon: str | None = None,
+    headshot: bool | None = None,
     clear: bool = False,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Inject or clear overlay `data.fx`; bumps revision and notifies WS."""
+    """Inject or clear overlay `data.fx` / kill ticker; bumps revision and notifies WS."""
     match = uow.matches.get(match_id)
     if match is None:
         raise KeyError(f"match not found: {match_id}")
@@ -54,6 +64,7 @@ def apply_overlay_fx(
             correlation_id=correlation_id,
             notify=True,
             clear_fx=True,
+            clear_action=True,
         )
 
     if not kind:
@@ -61,7 +72,9 @@ def apply_overlay_fx(
 
     key = kind.strip().lower()
     event_type = _KIND_TO_EVENT.get(key)
-    if event_type is None or event_type not in FX_EVENT_TYPES:
+    allowed_fx = event_type in FX_EVENT_TYPES if event_type else False
+    allowed_action = event_type in ACTION_EVENT_TYPES if event_type else False
+    if event_type is None or not (allowed_fx or allowed_action):
         allowed = ", ".join(sorted(_KIND_TO_EVENT))
         raise ValueError(f"unknown fx kind: {kind}. Allowed: {allowed}")
 
@@ -83,9 +96,32 @@ def apply_overlay_fx(
             "reason": mvp_reason or "Лучший в раунде",
             "steam_id": mvp_steam_id,
         }
+    if attacker_name:
+        payload["attacker"] = {"name": attacker_name, "side": payload.get("side")}
+    if victim_name:
+        payload["victim"] = {"name": victim_name}
+    if weapon:
+        payload["weapon"] = weapon
+    if headshot is not None:
+        payload["headshot"] = bool(headshot)
+    if key == "ace":
+        payload["ace"] = True
+        payload["kills_in_round"] = 5
 
     overlay = uow.overlays.get(match_id)
     seq = (overlay.revision if overlay else 0) + 1
+    if allowed_action:
+        action = build_live_action(event_type, payload, sequence=seq)
+        if action is None:
+            raise ValueError("kill ticker needs a victim name")
+        return rebuild_overlay_snapshot(
+            uow,
+            match,
+            correlation_id=correlation_id,
+            notify=True,
+            live_action=action,
+        )
+
     fx = build_live_fx(event_type, payload, sequence=seq)
     if fx is None:
         raise ValueError(f"fx builder returned nothing for {event_type}")

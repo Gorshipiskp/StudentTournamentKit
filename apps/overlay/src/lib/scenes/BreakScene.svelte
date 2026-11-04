@@ -2,8 +2,13 @@
   import type { OverlayData } from '../snapshot';
   import BrandMark from './BrandMark.svelte';
   import ScoreFlash from './ScoreFlash.svelte';
+  import SeriesChrome from './SeriesChrome.svelte';
 
   let { data }: { data: OverlayData } = $props();
+  const series = $derived(data.series ?? null);
+  const duelHud = $derived(series?.phase === 'duel' || series?.phase === 'deathmatch');
+  const scoreA = $derived(duelHud ? (series?.score.a ?? 0) : data.team_a.score);
+  const scoreB = $derived(duelHud ? (series?.score.b ?? 0) : data.team_b.score);
 </script>
 
 <section class="scene break" aria-label="Перерыв">
@@ -15,8 +20,8 @@
     <div class="scoreline">
       <span class="team">{data.team_a.name}</span>
       <span class="score"
-        ><ScoreFlash value={data.team_a.score} tone="a" /><i>:</i><ScoreFlash
-          value={data.team_b.score}
+        ><ScoreFlash value={scoreA} tone="a" /><i>:</i><ScoreFlash
+          value={scoreB}
           tone="b"
         /></span
       >
@@ -27,6 +32,7 @@
     {:else if data.round}
       <p class="ov-meta">Раунд {data.round}</p>
     {/if}
+    <SeriesChrome {data} mode="large" />
   </div>
 </section>
 

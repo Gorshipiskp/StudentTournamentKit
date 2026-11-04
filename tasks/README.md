@@ -17,5 +17,8 @@
 | 013 | [013_PLAYER-IDENTITY.md](013_PLAYER-IDENTITY.md) | Игрок: SteamID и аватар | **gate_ready** |
 | 014 | [014_SERVER-ALLOWLIST.md](014_SERVER-ALLOWLIST.md) | Вайтлист CS2-сервера из админки | **gate_ready** |
 | 015 | [015_PLAYER-HUD.md](015_PLAYER-HUD.md) | Карточки игроков + авто-MVP | **gate_ready** |
+| 016 | [016_REMOTE-BROADCAST.md](016_REMOTE-BROADCAST.md) | Выездной эфир local+remote | **gate_ready** |
+| 017 | [017_SCENE-TRANSITIONS.md](017_SCENE-TRANSITIONS.md) | Брендированные переходы сцен (оверлей + OBS) | **ready** (P0) |
+| 018 | [018_CHAOS-DONATIONS.md](018_CHAOS-DONATIONS.md) | Рофл 18+ · донаты · хаос-события | **ready** (P0) |
 
 **Ранбуки:** `workers/developer/notes/TZNNN-PROMPT-RUNBOOK.md`

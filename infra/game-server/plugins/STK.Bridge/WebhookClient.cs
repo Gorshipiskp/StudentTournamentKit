@@ -57,57 +57,66 @@ public sealed class WebhookClient
         var raw = JsonSerializer.SerializeToUtf8Bytes(evt, JsonOptions);
         var signature = SignBody(_config.WebhookSecret, raw);
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, _config.EventsUrl);
-        req.Content = new ByteArrayContent(raw);
-        req.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
-        req.Headers.TryAddWithoutValidation("X-STK-Signature", signature);
-        req.Headers.TryAddWithoutValidation("X-STK-Event-Id", eventId);
-        req.Headers.TryAddWithoutValidation("X-STK-Protocol-Version", _config.ProtocolVersion);
-
         try
         {
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-            if (resp.IsSuccessStatusCode)
+            for (var attempt = 1; attempt <= 3; attempt++)
             {
-                _logger?.LogDebug(
-                    "webhook ok type={Type} sequence={Sequence} status={Status}",
-                    type,
-                    sequence,
-                    (int)resp.StatusCode);
-                return true;
+                using var req = new HttpRequestMessage(HttpMethod.Post, _config.EventsUrl);
+                req.Content = new ByteArrayContent(raw);
+                req.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
+                req.Headers.TryAddWithoutValidation("X-STK-Signature", signature);
+                req.Headers.TryAddWithoutValidation("X-STK-Event-Id", eventId);
+                req.Headers.TryAddWithoutValidation("X-STK-Protocol-Version", _config.ProtocolVersion);
+
+                try
+                {
+                    using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        _logger?.LogDebug(
+                            "webhook ok type={Type} sequence={Sequence} status={Status} attempt={Attempt}",
+                            type,
+                            sequence,
+                            (int)resp.StatusCode,
+                            attempt);
+                        return true;
+                    }
+
+                    var status = (int)resp.StatusCode;
+                    var bodyPreview = await ReadPreviewAsync(resp, ct).ConfigureAwait(false);
+                    var retry = status == 408 || status == 429 || status >= 500;
+                    _logger?.LogWarning(
+                        "webhook failed type={Type} sequence={Sequence} url={Url} status={Status} attempt={Attempt} retry={Retry} body={Body}",
+                        type,
+                        sequence,
+                        _config.EventsUrl,
+                        status,
+                        attempt,
+                        retry,
+                        bodyPreview);
+                    if (!retry || attempt == 3)
+                        return false;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger?.LogWarning(
+                        ex,
+                        "webhook transport error type={Type} sequence={Sequence} url={Url} attempt={Attempt}",
+                        type,
+                        sequence,
+                        _config.EventsUrl,
+                        attempt);
+                    if (attempt == 3)
+                        return false;
+                }
+
+                await Task.Delay(attempt == 1 ? 250 : 750, ct).ConfigureAwait(false);
             }
 
-            var bodyPreview = "";
-            try
-            {
-                bodyPreview = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                if (bodyPreview.Length > 200)
-                    bodyPreview = bodyPreview[..200];
-            }
-            catch
-            {
-                // ignore
-            }
-
-            // Do not log webhook secret. 401/403 often = wrong secret on Platform.
-            _logger?.LogWarning(
-                "webhook failed type={Type} sequence={Sequence} url={Url} status={Status} body={Body}",
-                type,
-                sequence,
-                _config.EventsUrl,
-                (int)resp.StatusCode,
-                bodyPreview);
             return false;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException)
         {
-            // Best-effort (A1): game continues if Platform is down
-            _logger?.LogWarning(
-                ex,
-                "webhook transport error type={Type} sequence={Sequence} url={Url}",
-                type,
-                sequence,
-                _config.EventsUrl);
             return false;
         }
     }
@@ -117,5 +126,18 @@ public sealed class WebhookClient
         var key = Encoding.UTF8.GetBytes(secret);
         var hash = HMACSHA256.HashData(key, rawBody);
         return "sha256=" + Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static async Task<string> ReadPreviewAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        try
+        {
+            var bodyPreview = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return bodyPreview.Length > 200 ? bodyPreview[..200] : bodyPreview;
+        }
+        catch
+        {
+            return "";
+        }
     }
 }

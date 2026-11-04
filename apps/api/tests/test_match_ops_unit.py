@@ -205,7 +205,8 @@ def test_start_match_live_with_assigned_server() -> None:
     assert result["bridge_config"]["MatchId"] == "m_live_ok"
     assert result["bridge_config"]["ServerId"] == "srv_local"
     assert result["load_match"]["ack_status"] == "confirmed"
-    assert result["allowlist"]["ack_status"] == "confirmed"
+    assert result["allowlist"]["ack_status"] is None
+    assert result["allowlist"]["skipped"] == "empty"
     assert result["allowlist"]["steam_ids"] == []
     # Fake path still intact
     m2 = create_match(uow, tournament_id=tid, match_id="m_fake_still")
@@ -256,9 +257,16 @@ def test_staff_links_redeem_judge() -> None:
     tid = create_tournament_draft(uow, name="Cup")["tournament_id"]
     create_match(uow, tournament_id=tid, match_id="m_links")
     pack = create_match_staff_links(uow, match_id="m_links")
-    assert pack["director_url"].endswith("/director/m_links")
-    assert "token=" in pack["judge"]["url"]
-    assert "watch?token=" in pack["commentator"]["url"]
+    assert "/director/m_links#token=" in pack["director_url"]
+    assert "?token=" not in pack["director_url"]
+    assert pack["director"]["role"] == "director"
+    assert "#token=" in pack["judge"]["url"]
+    assert "?token=" not in pack["judge"]["url"]
+    assert "/watch#token=" in pack["commentator"]["url"]
+
+    director = redeem_invite(uow, raw_token=pack["director"]["token"])
+    assert director.session.role == "director"
+    assert director.session.match_id == "m_links"
 
     redeemed = redeem_invite(uow, raw_token=pack["judge"]["token"])
     assert redeemed.session.role == "judge"

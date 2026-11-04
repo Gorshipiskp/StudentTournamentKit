@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import os
 
+from app.infrastructure.security.constant_time import secrets_equal
+
 
 def sign_body(secret: str, raw_body: bytes) -> str:
     digest = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
@@ -16,7 +18,23 @@ def verify_signature(secret: str, raw_body: bytes, header_value: str | None) -> 
     if not header_value:
         return False
     expected = sign_body(secret, raw_body)
-    return hmac.compare_digest(expected, header_value.strip())
+    got = _normalize_signature_header(header_value)
+    return secrets_equal(expected, got)
+
+
+def hmac_ok(secret: str | None, raw_body: bytes, header_value: str | None) -> bool:
+    """False when the match has no secret or the header does not match the body."""
+    if not secret:
+        return False
+    return verify_signature(secret, raw_body, header_value)
+
+
+def _normalize_signature_header(header_value: str) -> str:
+    got = header_value.strip()
+    prefix = "sha256="
+    if got.lower().startswith(prefix):
+        return prefix + got[len(prefix) :].lower()
+    return got
 
 
 def resolve_webhook_secret(match_secret: str | None) -> str | None:

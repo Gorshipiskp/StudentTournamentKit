@@ -9,6 +9,8 @@ from typing import Any
 
 from starlette.websockets import WebSocket
 
+from app.infrastructure.realtime.fanout import PENDING_LIMIT, offer
+
 logger = logging.getLogger("stk.overlay_hub")
 
 
@@ -19,10 +21,12 @@ class OverlayHub:
         self._rooms: dict[str, set[WebSocket]] = defaultdict(set)
         self._queues: dict[str, list[asyncio.Queue[dict[str, Any]]]] = defaultdict(list)
         self._lock = asyncio.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def connect(self, match_id: str, websocket: WebSocket) -> asyncio.Queue[dict[str, Any]]:
         await websocket.accept()
-        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=PENDING_LIMIT)
         async with self._lock:
             self._rooms[match_id].add(websocket)
             self._queues[match_id].append(queue)
@@ -44,11 +48,10 @@ class OverlayHub:
         queues = list(self._queues.get(match_id, []))
         delivered = 0
         for queue in queues:
-            try:
-                queue.put_nowait(message)
+            if offer(queue, message, loop=self._loop):
                 delivered += 1
-            except Exception:
-                logger.exception("overlay_hub_publish_failed match_id=%s", match_id)
+            else:
+                logger.warning("overlay_hub_publish_failed match_id=%s", match_id)
         logger.info(
             "overlay_hub_publish match_id=%s version=%s subscribers=%s",
             match_id,

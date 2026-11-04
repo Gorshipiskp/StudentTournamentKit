@@ -154,6 +154,12 @@ class InMemoryMatchRepository:
     def save(self, match: Match) -> None:
         self.items[match.id] = match
 
+    def list_active(self, *, limit: int = 20) -> list[Match]:
+        from app.domain.match.entities import MATCH_ACTIVE_STATUSES
+
+        rows = [m for m in self.items.values() if m.status in MATCH_ACTIVE_STATUSES]
+        return rows[:limit]
+
 
 class InMemoryGameEventRepository:
     def __init__(self) -> None:
@@ -194,6 +200,9 @@ class InMemoryGameCommandRepository:
 
     def save(self, command: GameCommand) -> None:
         self.items[command.command_id] = command
+
+    def list_for_match(self, match_id: str) -> list[GameCommand]:
+        return [row for row in self.items.values() if row.match_id == match_id]
 
 
 class InMemoryGameServerRepository:
@@ -266,6 +275,11 @@ class InMemoryOutboxRepository:
         pending = [m for m in self.items.values() if m.processed_at is None]
         pending.sort(key=lambda m: m.created_at or datetime.min.replace(tzinfo=UTC))
         return pending[:limit]
+
+    def record_attempt(self, message_id: str, attempts: int) -> None:
+        message = self.items[message_id]
+        if message.processed_at is None:
+            message.attempts = attempts
 
     def mark_processed(self, message_id: str, *, when: datetime | None = None) -> None:
         message = self.items[message_id]

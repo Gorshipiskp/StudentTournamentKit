@@ -34,11 +34,23 @@ function buildSignalingUrl(matchId: string, accessToken: string, loc: Location =
   return `${root}/ws/signaling/${encodeURIComponent(matchId)}?${q.toString()}`;
 }
 
+export function shouldReconnectSignaling(code: number, userClosed: boolean): boolean {
+  if (userClosed) return false;
+  if (code === 4401 || code === 4429) return false;
+  return true;
+}
+
+function signalingBackoff(attempt: number): number {
+  return Math.min(8000, 500 * 2 ** Math.max(0, attempt));
+}
+
 export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
   let closed = false;
   let peerId: string | null = null;
   let pc: RTCPeerConnection | null = null;
   let ws: WebSocket | null = null;
+  let attempt = 0;
+  let retryTimer: number | null = null;
 
   const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
   if (opts.turn?.urls?.length) {
@@ -59,14 +71,15 @@ export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
     if (pc) return pc;
     pc = new RTCPeerConnection({ iceServers });
     pc.addTransceiver('video', { direction: 'recvonly' });
-    // F7: no audio
+    // F4: Fake / protocol 1 — без аудио. Live WHEP — whepClient.
     pc.ontrack = (ev) => {
+      if (closed) return;
       const stream = ev.streams[0] ?? new MediaStream([ev.track]);
       opts.onStream(stream);
       opts.onStatus('live');
     };
     pc.onicecandidate = (ev) => {
-      if (!ev.candidate || !peerId) return;
+      if (closed || !ev.candidate || !peerId) return;
       const remote = (pc as RTCPeerConnection & { _remotePeerId?: string })._remotePeerId;
       if (!remote) return;
       send({
@@ -77,38 +90,63 @@ export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
       });
     };
     pc.onconnectionstatechange = () => {
-      if (!pc) return;
+      if (!pc || closed) return;
       if (pc.connectionState === 'failed') {
-        opts.onError('WebRTC соединение оборвалось');
+        opts.onError('Связь с эфиром оборвалась');
         opts.onStatus('error');
       }
     };
     return pc;
   };
 
-  opts.onStatus('connecting');
-  const url = buildSignalingUrl(opts.matchId, opts.accessToken);
-  ws = new WebSocket(url);
+  const openSocket = () => {
+    if (closed) return;
+    try {
+      pc?.close();
+    } catch {
+      /* ignore */
+    }
+    pc = null;
+    opts.onStatus('connecting');
+    const url = buildSignalingUrl(opts.matchId, opts.accessToken);
+    ws = new WebSocket(url);
 
   ws.onopen = () => {
+    attempt = 0;
     if (!closed) opts.onStatus('waiting_offer');
   };
 
   ws.onerror = () => {
     if (!closed) {
-      opts.onError('Ошибка signaling WebSocket');
+      opts.onError('Связь с эфиром оборвалась');
       opts.onStatus('error');
     }
   };
 
   ws.onclose = (ev) => {
     if (closed) return;
-    if (ev.code === 4429) {
-      opts.onError('Уже открыто максимум 2 вкладки комментатора на этот матч');
-    } else if (ev.code === 4401) {
-      opts.onError('Нет доступа к эфиру (invite)');
+    try {
+      pc?.close();
+    } catch {
+      /* ignore */
     }
-    opts.onStatus('closed');
+    pc = null;
+    ws = null;
+    if (!shouldReconnectSignaling(ev.code, false)) {
+      if (ev.code === 4429) {
+        opts.onError('Уже открыто максимум 2 вкладки комментатора на этот матч');
+      } else if (ev.code === 4401) {
+        opts.onError('Нет доступа. Попросите новую ссылку у организатора.');
+      }
+      opts.onStatus('closed');
+      return;
+    }
+    const wait = signalingBackoff(attempt);
+    attempt += 1;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      if (!closed) openSocket();
+    }, wait);
   };
 
   ws.onmessage = async (ev) => {
@@ -126,7 +164,7 @@ export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
       return;
     }
     if (type === 'error') {
-      opts.onError(String(msg.detail || 'signaling error'));
+      opts.onError(String(msg.detail || 'Сбой эфира'));
       return;
     }
     if (type === 'signaling.offer') {
@@ -135,21 +173,29 @@ export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
       if (!peerId || !sdp) return;
       opts.onStatus('negotiating');
       const conn = ensurePc();
+      if (closed) return;
       (conn as RTCPeerConnection & { _remotePeerId?: string })._remotePeerId = from;
-      await conn.setRemoteDescription({ type: 'offer', sdp });
-      const answer = await conn.createAnswer();
-      await conn.setLocalDescription(answer);
-      send({
-        type: 'signaling.answer',
-        from: peerId,
-        to: from,
-        sdp: answer.sdp,
-      });
+      try {
+        await conn.setRemoteDescription({ type: 'offer', sdp });
+        if (closed) return;
+        const answer = await conn.createAnswer();
+        if (closed) return;
+        await conn.setLocalDescription(answer);
+        if (closed) return;
+        send({
+          type: 'signaling.answer',
+          from: peerId,
+          to: from,
+          sdp: answer.sdp,
+        });
+      } catch {
+        if (closed) return;
+      }
       return;
     }
     if (type === 'signaling.ice') {
       const cand = msg.candidate as RTCIceCandidateInit | undefined;
-      if (!cand || !pc) return;
+      if (!cand || !pc || closed) return;
       try {
         await pc.addIceCandidate(cand);
       } catch {
@@ -157,10 +203,16 @@ export function connectWatchSubscriber(opts: Opts): SubscriberHandles {
       }
     }
   };
+  };
+  openSocket();
 
   return {
     close: () => {
       closed = true;
+      if (retryTimer != null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       opts.onStatus('closed');
       try {
         ws?.close();

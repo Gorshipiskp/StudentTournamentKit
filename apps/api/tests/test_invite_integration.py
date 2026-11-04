@@ -14,6 +14,7 @@ from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from app.infrastructure.security.token_hasher import hash_token
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -23,6 +24,8 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
     os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -43,6 +46,7 @@ def _create_match(client: TestClient) -> str:
     match_id = f"m_inv_{uuid4().hex[:10]}"
     r = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": match_id,
             "game_server_id": "srv_inv",
@@ -66,6 +70,7 @@ def test_redeem_and_judge_requires_session(client: TestClient) -> None:
 
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "judge"},
     )
     assert created.status_code == 200, created.text
@@ -91,6 +96,7 @@ def test_revoke_blocks_redeem_and_session(client: TestClient) -> None:
     match_id = _create_match(client)
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "judge"},
     ).json()
     invite_id = created["invite_id"]
@@ -98,7 +104,11 @@ def test_revoke_blocks_redeem_and_session(client: TestClient) -> None:
 
     access = client.post("/api/v1/invites/redeem", json={"token": raw}).json()["access_token"]
 
-    revoked = client.post("/api/v1/invites/revoke", json={"invite_id": invite_id})
+    revoked = client.post(
+        "/api/v1/invites/revoke",
+        headers=organizer_headers(client),
+        json={"invite_id": invite_id},
+    )
     assert revoked.status_code == 200
     assert revoked.json()["revoked"] is True
 
@@ -118,6 +128,7 @@ def test_expired_invite(client: TestClient) -> None:
     match_id = _create_match(client)
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "commentator", "ttl_seconds": 3600},
     )
     assert created.status_code == 200
@@ -142,6 +153,7 @@ def test_wrong_match_forbidden(client: TestClient) -> None:
     match_b = _create_match(client)
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_a, "role": "judge"},
     ).json()
     access = client.post(
@@ -161,6 +173,7 @@ def test_commentator_cannot_call_judge(client: TestClient) -> None:
     match_id = _create_match(client)
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "commentator"},
     ).json()
     access = client.post(
@@ -180,6 +193,7 @@ def test_token_hash_not_raw(client: TestClient) -> None:
     match_id = _create_match(client)
     created = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "judge"},
     ).json()
     raw = created["token"]

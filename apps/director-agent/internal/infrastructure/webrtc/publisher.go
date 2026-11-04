@@ -14,6 +14,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/bestcstournaments/director-agent/internal/infrastructure/logx"
 )
 
 // Publisher connects to Platform signaling as role=publisher and offers VP8 to subscribers.
@@ -23,11 +25,16 @@ type Publisher struct {
 	Token        string
 	VideoTrack   *webrtc.TrackLocalStaticSample
 
-	mu       sync.Mutex
-	peers    map[string]*peerSession
-	iceURLs  []string
-	iceUser  string
-	iceCred  string
+	mu      sync.Mutex
+	peers   map[string]*peerSession
+	iceURLs []string
+	iceUser string
+	iceCred string
+
+	writeJSON   func(any) error
+	selfID      string
+	redialAt    map[string]time.Time
+	connectedOK bool
 }
 
 type peerSession struct {
@@ -55,16 +62,30 @@ func (p *Publisher) Run(ctx context.Context) error {
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
+		backoff = nextBackoff(backoff, p.connectedOK)
 		log.Printf("signaling disconnected: %v; reconnect in %s", err, backoff)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(backoff):
 		}
-		if backoff < 8*time.Second {
-			backoff *= 2
-		}
 	}
+}
+
+func nextBackoff(current time.Duration, stayedUp bool) time.Duration {
+	if stayedUp {
+		return time.Second
+	}
+	next := current * 2
+	if next > 8*time.Second || next < current {
+		return 8 * time.Second
+	}
+	return next
+}
+
+// allowRedial stops a failed picture from hammering a new offer every few milliseconds.
+func allowRedial(last, now time.Time) bool {
+	return last.IsZero() || now.Sub(last) >= 2*time.Second
 }
 
 func (p *Publisher) refreshTURN(ctx context.Context) error {
@@ -105,6 +126,7 @@ func (p *Publisher) refreshTURN(ctx context.Context) error {
 }
 
 func (p *Publisher) runOnce(ctx context.Context) error {
+	p.connectedOK = false
 	wsURL, err := BuildSignalingWSURL(p.PlatformBase, p.MatchID)
 	if err != nil {
 		return err
@@ -124,7 +146,8 @@ func (p *Publisher) runOnce(ctx context.Context) error {
 		return fmt.Errorf("dial signaling: %w", err)
 	}
 	defer conn.Close()
-	log.Printf("signaling connected %s", u.Redacted())
+	log.Printf("signaling connected %s", logx.PublicURL(u.String()))
+	p.connectedOK = true
 
 	var selfID string
 	writeMu := sync.Mutex{}
@@ -133,6 +156,22 @@ func (p *Publisher) runOnce(ctx context.Context) error {
 		defer writeMu.Unlock()
 		return conn.WriteJSON(v)
 	}
+	p.mu.Lock()
+	p.writeJSON = writeJSON
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.writeJSON = nil
+		p.selfID = ""
+		p.mu.Unlock()
+	}()
+
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+	})
+	pingStop := make(chan struct{})
+	defer close(pingStop)
+	go p.ping(ctx, conn, &writeMu, pingStop)
 
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
@@ -148,6 +187,9 @@ func (p *Publisher) runOnce(ctx context.Context) error {
 		switch typ {
 		case "signaling.hello":
 			selfID, _ = msg["peer_id"].(string)
+			p.mu.Lock()
+			p.selfID = selfID
+			p.mu.Unlock()
 			log.Printf("signaling hello peer_id=%s", selfID)
 		case "signaling.peer_joined":
 			subID, _ := msg["peer_id"].(string)
@@ -217,10 +259,13 @@ func (p *Publisher) offerTo(ctx context.Context, selfID, subID string, writeJSON
 			"candidate": init,
 		})
 	})
-	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
-		log.Printf("webrtc peer=%s state=%s", subID, s.String())
-		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
-			p.closePeer(subID)
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		log.Printf("webrtc peer=%s state=%s", subID, state.String())
+		if state == webrtc.PeerConnectionStateFailed {
+			go p.redial(subID)
+		}
+		if state == webrtc.PeerConnectionStateClosed {
+			p.closePeerIf(subID, pc)
 		}
 	})
 
@@ -280,12 +325,66 @@ func (p *Publisher) handleRemoteICE(from string, cand map[string]any) {
 	}
 }
 
+func (p *Publisher) ping(ctx context.Context, conn *websocket.Conn, writeMu *sync.Mutex, stop <-chan struct{}) {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			writeMu.Lock()
+			err := conn.WriteControl(websocket.PingMessage, []byte("stk"), time.Now().Add(5*time.Second))
+			writeMu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (p *Publisher) redial(subID string) {
+	p.mu.Lock()
+	if p.redialAt == nil {
+		p.redialAt = map[string]time.Time{}
+	}
+	now := time.Now()
+	if !allowRedial(p.redialAt[subID], now) {
+		p.mu.Unlock()
+		return
+	}
+	p.redialAt[subID] = now
+	if len(p.redialAt) > 32 {
+		p.redialAt = map[string]time.Time{subID: now}
+	}
+	write := p.writeJSON
+	self := p.selfID
+	p.mu.Unlock()
+	if write == nil || self == "" {
+		return
+	}
+	log.Printf("webrtc peer=%s failed — sending offer again", subID)
+	if err := p.offerTo(context.Background(), self, subID, write); err != nil {
+		log.Printf("re-offer failed peer=%s: %v", subID, err)
+	}
+}
+
 func (p *Publisher) closePeer(id string) {
+	p.closePeerIf(id, nil)
+}
+
+func (p *Publisher) closePeerIf(id string, pc *webrtc.PeerConnection) {
 	p.mu.Lock()
 	peer := p.peers[id]
+	if peer == nil || (pc != nil && peer.pc != pc) {
+		p.mu.Unlock()
+		return
+	}
 	delete(p.peers, id)
 	p.mu.Unlock()
-	if peer != nil && peer.pc != nil {
+	if peer.pc != nil {
 		_ = peer.pc.Close()
 	}
 }

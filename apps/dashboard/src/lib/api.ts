@@ -12,6 +12,27 @@ export type MatchPublic = {
   actual_paused: boolean;
   /** Desired Twitch delay (tournament settings); not verified OBS actual (F7). */
   configured_broadcast_delay_seconds?: number | null;
+  series?: SeriesPublic | null;
+  extra_names?: string[];
+};
+
+export type SeriesPublic = {
+  version: number;
+  phase: string;
+  duel: number;
+  maps: { name: string; state: string; workshop_id?: string | null }[];
+  players: {
+    a: { name: string; player_id?: string | null; steam_id?: string | null } | null;
+    b: { name: string; player_id?: string | null; steam_id?: string | null } | null;
+  };
+  rounds: { n: number; winner: string; side?: 'ct' | 't' | null }[];
+  bans: { duel: number; end: number; by: string; maps: string[] }[];
+  side: string | null;
+  side_team: string | null;
+  ot: string;
+  notice: { text: string; ttl_ms: number } | null;
+  pending?: { seq: number } | null;
+  counting?: boolean;
 };
 
 export type ProductionPublic = {
@@ -71,6 +92,7 @@ export type OverlaySnapshot = {
       team_b?: unknown[];
     };
     auto_mvp?: boolean;
+    overlay_delay_seconds?: number;
     fx?: {
       kind?: string;
       mvp_name?: string | null;
@@ -169,6 +191,98 @@ export function setOrganizerToken(token: string | null): void {
   }
 }
 
+const DIRECTOR_TOKEN_KEY = 'stk_director_token';
+
+function directorTokenKey(matchId: string): string {
+  return `${DIRECTOR_TOKEN_KEY}:${matchId}`;
+}
+
+export function getDirectorToken(matchId: string): string | null {
+  try {
+    return localStorage.getItem(directorTokenKey(matchId));
+  } catch {
+    return null;
+  }
+}
+
+export function setDirectorToken(matchId: string, token: string | null): void {
+  try {
+    localStorage.removeItem(DIRECTOR_TOKEN_KEY);
+    const key = directorTokenKey(matchId);
+    if (token) localStorage.setItem(key, token);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Organizer login (same browser) or director invite for this match. */
+export function controlToken(matchId: string): string | null {
+  return getOrganizerToken() || getDirectorToken(matchId);
+}
+
+/** Invite from the address fragment, or from an older ?token= link. */
+export function resolveInviteToken(search: string, hash = ''): string | null {
+  const fromHash = tokenFromHash(hash);
+  if (fromHash) return fromHash;
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const raw = (q.get('token') || q.get('invite') || '').trim();
+  return raw || null;
+}
+
+function tokenFromHash(hash: string): string | null {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return null;
+  const q = new URLSearchParams(raw);
+  const token = (q.get('token') || q.get('invite') || '').trim();
+  return token || null;
+}
+
+/** Drop the invite from the fragment. Keep anything else that was there. */
+export function stripInviteHash(hash: string): string {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return '';
+  const q = new URLSearchParams(raw);
+  if (!q.has('token') && !q.has('invite')) return hash.startsWith('#') || !hash ? hash : `#${hash}`;
+  q.delete('token');
+  q.delete('invite');
+  const s = q.toString();
+  return s ? `#${s}` : '';
+}
+export function stripInviteSearch(search: string): string {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  q.delete('token');
+  q.delete('invite');
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export function hideInviteInAddressBar(): void {
+  if (typeof window === 'undefined') return;
+  const nextSearch = stripInviteSearch(window.location.search);
+  const nextHash = stripInviteHash(window.location.hash);
+  const url = `${window.location.pathname}${nextSearch}${nextHash}`;
+  const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (url === cur) return;
+  window.history.replaceState(window.history.state, '', url);
+}
+
+export type RedeemResult = {
+  access_token: string;
+  match_id: string;
+  role: string;
+  caps: string[];
+  expires_at: string;
+};
+
+export function redeemInvite(token: string) {
+  return api<RedeemResult>('/api/v1/invites/redeem', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+    token: null,
+  });
+}
+
 export function resolveMatchId(pathname: string, search: string): string | null {
   const q = new URLSearchParams(search).get('matchId');
   if (q?.trim()) return q.trim();
@@ -178,6 +292,14 @@ export function resolveMatchId(pathname: string, search: string): string | null 
 
 export function isAdminPath(pathname: string): boolean {
   return /^\/admin(?:\/|$)/i.test(pathname);
+}
+
+export function isAdminEnvPath(pathname: string): boolean {
+  return /^\/admin\/env\/?$/i.test(pathname);
+}
+
+export function isAdminDiagnosticsPath(pathname: string): boolean {
+  return /^\/admin\/status\/?$/i.test(pathname);
 }
 
 export function resolveAdminTournamentId(pathname: string): string | null {
@@ -207,7 +329,13 @@ async function api<T>(
   const { token: _t, ...rest } = init || {};
   const res = await fetch(path, { ...rest, headers });
   if (!res.ok) {
-    const text = await res.text();
+    let text = await res.text();
+    try {
+      const j = JSON.parse(text) as { detail?: unknown };
+      if (typeof j.detail === 'string') text = j.detail;
+    } catch {
+      /* keep body */
+    }
     throw new Error(`${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
@@ -389,6 +517,7 @@ export function assignBracketNode(
 export type StaffLinks = {
   match_id: string;
   director_url: string;
+  director?: { invite_id: string; token: string; url: string; role: string };
   judge: { invite_id: string; token: string; url: string; role: string };
   commentator: { invite_id: string; token: string; url: string; role: string };
 };
@@ -434,7 +563,21 @@ export type JoinListItem = {
   allowed: boolean;
   reason: string | null;
   extra?: boolean;
+  role?: 'player' | 'coach' | 'staff' | 'guest';
 };
+
+export type DoorTeam = { id: string; name: string };
+
+export type DoorState = {
+  source: 'bracket' | 'chosen';
+  team_ids: string[];
+  missing: string[];
+  duel?: number | null;
+  narrow?: boolean;
+  player_ids?: string[];
+};
+
+export type StaffRow = { steam_id: string; label: string };
 
 export type JoinListServer = {
   kind: 'none' | 'ok' | 'sent' | 'error';
@@ -443,14 +586,32 @@ export type JoinListServer = {
   error: string | null;
 };
 
-export function getMatchJoinList(matchId: string) {
-  return api<{
-    match_id: string;
-    items: JoinListItem[];
-    steam_ids: string[];
-    empty_live_warning?: boolean;
-    server?: JoinListServer;
-  }>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list`);
+export type LivePerson = {
+  name: string;
+  steam_id: string;
+  side: string;
+  kicked: boolean;
+};
+
+export type JoinListBody = {
+  match_id: string;
+  items: JoinListItem[];
+  steam_ids: string[];
+  empty_live_warning?: boolean;
+  server?: JoinListServer;
+  door?: DoorState;
+  teams?: DoorTeam[];
+  staff?: StaffRow[];
+  live?: LivePerson[];
+  kicked?: string[];
+  ack_status?: string | null;
+  error?: string | null;
+};
+
+export function getMatchJoinList(matchId: string, token?: string | null) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list`, {
+    token,
+  });
 }
 
 export function addMatchJoinExtra(
@@ -458,13 +619,7 @@ export function addMatchJoinExtra(
   steamId: string,
   label?: string,
 ) {
-  return api<{
-    match_id: string;
-    items: JoinListItem[];
-    steam_ids: string[];
-    empty_live_warning?: boolean;
-    server?: JoinListServer;
-  }>(
+  return api<JoinListBody>(
     `/api/v1/matches/${encodeURIComponent(matchId)}/join-list/extras`,
     {
       method: 'POST',
@@ -473,7 +628,65 @@ export function addMatchJoinExtra(
   );
 }
 
-export function applyMatchJoinList(matchId: string) {
+export function addMatchStaff(matchId: string, steamId: string, label?: string) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/staff`, {
+    method: 'POST',
+    body: JSON.stringify({ steam_id: steamId, label: label || undefined }),
+  });
+}
+
+export function removeMatchStaff(matchId: string, steamId: string) {
+  return api<JoinListBody>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/join-list/staff/remove`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ steam_id: steamId }),
+    },
+  );
+}
+
+export function selectDuelNumber(matchId: string, duel: number, token?: string | null) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/duel`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ duel }),
+  });
+}
+
+export function confirmDuelPair(
+  matchId: string,
+  playerAId: string,
+  playerBId: string,
+  token?: string | null,
+) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/pair`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ player_a_id: playerAId, player_b_id: playerBId }),
+  });
+}
+
+export function openTeamDoor(matchId: string, token?: string | null) {
+  return api<JoinListBody>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/join-list/open-teams`,
+    { method: 'POST', token },
+  );
+}
+
+export function chooseDoorTeams(
+  matchId: string,
+  teamAId: string,
+  teamBId: string,
+  token?: string | null,
+) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/teams`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ team_a_id: teamAId, team_b_id: teamBId }),
+  });
+}
+
+export function applyMatchJoinList(matchId: string, token?: string | null) {
   return api<{
     match_id: string;
     steam_ids: string[];
@@ -483,6 +696,7 @@ export function applyMatchJoinList(matchId: string) {
     server?: JoinListServer;
   }>(`/api/v1/matches/${encodeURIComponent(matchId)}/join-list/apply`, {
     method: 'POST',
+    token,
   });
 }
 
@@ -568,6 +782,21 @@ export async function uploadBranding(
   return res.json() as Promise<BrandingPublic>;
 }
 
+export function postSeries(
+  matchId: string,
+  body: Record<string, unknown>,
+  token?: string | null,
+) {
+  return api<{ match: MatchPublic; duplicate: boolean; load?: { queued: boolean } | null }>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/series`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+      ...(token !== undefined ? { token } : {}),
+    },
+  );
+}
+
 export function getMatch(matchId: string) {
   return api<MatchPublic>(`/api/v1/matches/${encodeURIComponent(matchId)}`, {
     token: null,
@@ -602,13 +831,57 @@ export function getOverlay(matchId: string) {
   );
 }
 
+export type ServerHold = {
+  confirmed: boolean;
+  paused: boolean;
+  scene: string | null;
+  scene_live: boolean;
+};
+
+export function postServerRemove(matchId: string, steamId: string, token?: string | null) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/server/remove`, {
+    method: 'POST',
+    body: JSON.stringify({ steam_id: steamId }),
+    ...(token !== undefined ? { token } : {}),
+  });
+}
+
+export function postServerRestore(matchId: string, steamId: string, token?: string | null) {
+  return api<JoinListBody>(`/api/v1/matches/${encodeURIComponent(matchId)}/server/restore`, {
+    method: 'POST',
+    body: JSON.stringify({ steam_id: steamId }),
+    ...(token !== undefined ? { token } : {}),
+  });
+}
+
+export function postServerCancel(matchId: string, token?: string | null) {
+  return api<{ confirmed: boolean; duplicate: boolean; winner: null; match: MatchPublic }>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/server/cancel`,
+    { method: 'POST', ...(token !== undefined ? { token } : {}) },
+  );
+}
+
+export function postServer(
+  matchId: string,
+  action: 'pause' | 'resume' | 'break' | 'return',
+  token?: string | null,
+) {
+  return api<ServerHold>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/server/${action}`,
+    {
+      method: 'POST',
+      ...(token !== undefined ? { token } : {}),
+    },
+  );
+}
+
 export function patchScene(matchId: string, desired_scene: SceneId) {
   return api<ProductionPublic>(
     `/api/v1/matches/${encodeURIComponent(matchId)}/production`,
     {
       method: 'PATCH',
       body: JSON.stringify({ desired_scene }),
-      token: null,
+      token: controlToken(matchId),
     },
   );
 }
@@ -622,7 +895,77 @@ export function postOverride(
     {
       method: 'POST',
       body: JSON.stringify(body),
-      token: null,
+      token: controlToken(matchId),
     },
   );
 }
+
+export type EnvVarItem = {
+  key: string;
+  group: string;
+  secret: boolean;
+  set: boolean;
+  restart: boolean;
+  help: string;
+  value: string | null;
+};
+
+export type EnvList = {
+  path: string;
+  exists: boolean;
+  items: EnvVarItem[];
+};
+
+export function getAdminEnv(reveal = false) {
+  const q = reveal ? '?reveal=true' : '';
+  return api<EnvList>(`/api/v1/admin/env${q}`);
+}
+
+export function patchAdminEnv(values: Record<string, string>) {
+  return api<{ ok: boolean; updated: string[]; restart_needed: boolean }>(
+    '/api/v1/admin/env',
+    { method: 'PATCH', body: JSON.stringify({ values }) },
+  );
+}
+
+export function exportAdminEnv() {
+  return api<{ filename: string; content: string }>('/api/v1/admin/env/export');
+}
+
+export function importAdminEnv(content: string, mode: 'merge' | 'replace') {
+  return api<{ ok: boolean; updated: string[]; restart_needed: boolean; mode: string }>(
+    '/api/v1/admin/env/import',
+    { method: 'POST', body: JSON.stringify({ content, mode }) },
+  );
+}
+
+export type DiagnosticCheck = {
+  id: string;
+  title: string;
+  status: HealthStatus;
+  where: string;
+  why: string;
+  fix?: string;
+};
+
+export type DiagnosticMatch = {
+  match_id: string;
+  status: string;
+  map?: string | null;
+  overall: HealthStatus;
+  overlay_viewers: number;
+  problems: { title: string; why: string; fix?: string }[];
+};
+
+export type PlatformDiagnostics = {
+  checked_at: string;
+  overall: HealthStatus;
+  summary: string;
+  checks: DiagnosticCheck[];
+  matches: DiagnosticMatch[];
+};
+
+export function getAdminDiagnostics() {
+  return api<PlatformDiagnostics>('/api/v1/admin/diagnostics');
+}
+

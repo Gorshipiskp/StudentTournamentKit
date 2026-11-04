@@ -2,11 +2,13 @@
   import { onMount } from 'svelte';
   import {
     createTournament,
+    getAdminDiagnostics,
     getOrganizerToken,
     listTournaments,
     loginOrganizer,
     publishTournament,
     setOrganizerToken,
+    type PlatformDiagnostics,
     type TournamentPublic,
   } from './api';
   import AdminShell from './AdminShell.svelte';
@@ -28,6 +30,7 @@
   let showCreate = $state(false);
   let query = $state('');
   let nameInput = $state<HTMLInputElement | null>(null);
+  let diag = $state<PlatformDiagnostics | null>(null);
 
   let filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -51,6 +54,11 @@
       const res = await listTournaments();
       items = res.items;
       if (items.length === 0) showCreate = true;
+      try {
+        diag = await getAdminDiagnostics();
+      } catch {
+        /* list still useful if diagnostics fail */
+      }
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
       toastErr(humanApiError(raw));
@@ -140,6 +148,16 @@
     showCreate = true;
     queueMicrotask(() => nameInput?.focus());
   }
+
+  let listHint = $derived.by(() => {
+    if (items.length === 0) {
+      return 'Создайте турнир формой ниже. Потом добавите команды и сетку.';
+    }
+    if (lastCreatedId) {
+      return 'Турнир создан. Дальше — добавьте команды.';
+    }
+    return 'Откройте турнир кнопкой «Команды» — там состав и сетка.';
+  });
 </script>
 
 {#if !token}
@@ -148,7 +166,7 @@
       <div class="hero surface">
         <p class="mark">STK</p>
         <h1 class="display">Организатор</h1>
-        <p class="lead muted">Войдите, чтобы создать турнир и раздать ссылки команде эфира.</p>
+        <p class="lead muted">Войдите, чтобы собрать турнир, сетку и ссылки команде эфира.</p>
         <form class="form" onsubmit={onLogin}>
           <label class="field">
             Логин
@@ -175,8 +193,15 @@
     </main>
   </div>
 {:else}
-  <AdminShell title="Турниры" current="list" showLogout {loading} onlogout={onLogout}>
+  <AdminShell title="Турниры" current="list" showLogout {loading} onlogout={onLogout} hint={listHint}>
     <AdminStepper current="list" />
+
+    {#if diag && diag.overall !== 'HEALTHY'}
+      <p class="diag-banner" role="status">
+        {diag.summary}.
+        <a href="/admin/status">Что сломано и что сделать</a>
+      </p>
+    {/if}
 
     <div class="toolbar">
       {#if items.length > 1}
@@ -191,8 +216,10 @@
         <button type="button" class="btn btn-ghost" disabled={busy || loading} onclick={() => refreshList()}
           >Обновить</button
         >
+        <a class="btn btn-ghost" href="/admin/status">Состояние</a>
+        <a class="btn btn-ghost" href="/admin/env">Настройки</a>
         <button type="button" class="btn btn-primary" disabled={busy} onclick={openCreate}>
-          Создать
+          Новый турнир
         </button>
       </div>
     </div>
@@ -227,16 +254,16 @@
     {#if lastCreatedId}
       <p class="next-bar">
         <a class="btn btn-primary" href={`/admin/tournaments/${encodeURIComponent(lastCreatedId)}`}
-          >К командам →</a
+          >Дальше: команды</a
         >
       </p>
     {/if}
 
     {#if items.length === 0 && !loading}
-      <p class="empty muted">Создайте первый турнир формой выше.</p>
+      <p class="empty muted">Создайте первый турнир формой выше — без него нет команд и сетки.</p>
     {:else if filtered.length === 0 && query}
       <p class="empty muted">
-        Ничего не найдено.
+        Ничего не нашлось по этому названию.
         <button type="button" class="btn btn-ghost" onclick={() => (query = '')}>Сбросить</button>
       </p>
     {:else}
@@ -256,7 +283,7 @@
                 >
               {/if}
               <a class="btn btn-primary" href={`/admin/tournaments/${encodeURIComponent(t.id)}`}
-                >Открыть</a
+                >Команды</a
               >
             </div>
           </li>
@@ -291,6 +318,17 @@
   h1 {
     margin: 0;
     font-size: 1.55rem;
+  }
+  .diag-banner {
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #e8b86d 16%, transparent);
+    border: 1px solid color-mix(in srgb, #e8b86d 40%, transparent);
+  }
+  .diag-banner a {
+    color: var(--accent, #d4a84b);
+    font-weight: 700;
   }
   .lead {
     margin: 0.55rem 0 1.15rem;

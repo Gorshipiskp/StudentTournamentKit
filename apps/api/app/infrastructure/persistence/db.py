@@ -10,6 +10,19 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 
+def assert_broadcast_mysql_host() -> None:
+    """F10: боевой стек не ходит в сервис `mysql` дев-compose."""
+    flag = (os.getenv("STK_BROADCAST") or "").strip().lower()
+    if flag not in ("1", "true", "yes"):
+        return
+    host = (os.getenv("MYSQL_HOST") or "").strip().lower()
+    if host == "mysql":
+        raise RuntimeError(
+            "Боевой стек не использует MYSQL_HOST=mysql — это имя сервиса "
+            "дев-compose. В .env укажи хост Timeweb."
+        )
+
+
 def build_database_url() -> str:
     """Prefer DATABASE_URL; otherwise assemble from MYSQL_* env."""
     explicit = os.getenv("DATABASE_URL")

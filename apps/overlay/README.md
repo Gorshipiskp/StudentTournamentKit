@@ -19,11 +19,12 @@ Svelte + Vite. Показывает счёт, команды, сцену и **wa
 ```text
 http://127.0.0.1:5173/overlay-lab
 http://127.0.0.1:5173/overlay-lab?match=<matchId>
+http://127.0.0.1:5173/overlay-lab?match=<matchId>&token=<director invite>
 ```
 
 - По умолчанию FX только в превью на странице.
-- Галочка **«На живой матч»** → `POST /api/v1/matches/{id}/overlay/fx` → WS обновляет OBS
-  Browser Source (`/overlay/{matchId}`).
+- Галочка **«На живой матч»** → `POST /api/v1/matches/{id}/overlay/fx` (нужен режиссёр или организатор) → WS обновляет OBS
+  Browser Source (`/overlay/{matchId}`) — GET и WS оверлея без токена.
 
 ## Dev
 

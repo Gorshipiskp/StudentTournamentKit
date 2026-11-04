@@ -21,6 +21,7 @@ from app.domain.signaling.messages import (
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from app.infrastructure.realtime.agent_auth import verify_agent_token
 from app.infrastructure.realtime.signaling_hub import signaling_hub
+from app.infrastructure.realtime.ws_wait import cancel_pending_tasks
 from app.infrastructure.security.session_token import parse_session_token
 
 logger = logging.getLogger("stk.ws.signaling")
@@ -68,16 +69,21 @@ def _authorize(websocket: WebSocket, match_id: str, role: str) -> str | None:
 async def ws_signaling(websocket: WebSocket, match_id: str) -> None:
     role = (websocket.query_params.get("role") or "").strip().lower()
     if role not in {ROLE_PUBLISHER, ROLE_SUBSCRIBER}:
+        logger.warning("signaling_ws_rejected match_id=%s reason=bad_role", match_id)
         await websocket.close(code=4400)
         return
 
     deny = _authorize(websocket, match_id, role)
     if deny:
+        logger.warning(
+            "signaling_ws_rejected match_id=%s role=%s reason=%s", match_id, role, deny
+        )
         await websocket.close(code=4401)
         return
 
     with SqlAlchemyUnitOfWork() as uow:
         if uow.matches.get(match_id) is None:
+            logger.warning("signaling_ws_rejected match_id=%s reason=match_not_found", match_id)
             await websocket.close(code=4404)
             return
 
@@ -86,15 +92,23 @@ async def ws_signaling(websocket: WebSocket, match_id: str) -> None:
         match_id, peer_id=peer_id, role=role, websocket=websocket
     )
     if err == "full":
+        logger.warning("signaling_ws_rejected match_id=%s role=%s reason=full", match_id, role)
         await websocket.close(code=4429)
         return
     if err == "publisher_exists":
+        logger.warning(
+            "signaling_ws_rejected match_id=%s role=%s reason=publisher_exists",
+            match_id,
+            role,
+        )
         await websocket.close(code=4409)
         return
     if peer is None:
+        logger.warning("signaling_ws_rejected match_id=%s role=%s reason=register_failed", match_id, role)
         await websocket.close(code=4500)
         return
 
+    logger.info("signaling_ws_connected match_id=%s role=%s peer_id=%s", match_id, role, peer_id)
     try:
         await websocket.send_json(
             hello_message(role=role, peer_id=peer_id, match_id=match_id)
@@ -120,8 +134,7 @@ async def ws_signaling(websocket: WebSocket, match_id: str) -> None:
                     {get_task, recv_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                for task in pending:
-                    task.cancel()
+                await cancel_pending_tasks(pending)
                 if get_task in done:
                     await websocket.send_json(get_task.result())
                 if recv_task in done:

@@ -5,31 +5,54 @@
     parseOverlaySnapshot,
     resolveMatchId,
   } from './lib/snapshot';
+  import {
+    createOverlayDelayQueue,
+    parseOverlayDelaySeconds,
+    resolveOverlayDelaySeconds,
+  } from './lib/overlayDelay';
   import { connectOverlayWs } from './lib/connectOverlayWs';
   import OverlayView from './lib/OverlayView.svelte';
   import OverlayLab from './lib/OverlayLab.svelte';
   import WatchPage from './lib/WatchPage.svelte';
   import {
     isWatchPath,
+    loadWatchSession,
     resolveMediaMode,
     resolveWatchInviteToken,
     type MediaMode,
+    type WatchSession,
   } from './lib/watchAuth';
   import { onMount } from 'svelte';
 
   let mode = $state<'overlay' | 'watch' | 'lab' | 'boot'>('boot');
   let matchId = $state<string | null>(null);
   let watchToken = $state<string | null>(null);
+  let watchSaved = $state<WatchSession | null>(null);
   let watchMediaMode = $state<MediaMode>('whep');
   let snapshot = $state<OverlaySnapshot | null>(null);
   let status = $state<'connecting' | 'open' | 'closed' | 'error' | 'idle'>('idle');
   let error = $state<string | null>(null);
-
-  function applySnapshot(snap: OverlaySnapshot) {
+  let delaySeconds = $state(0);
+  const delayQueue = createOverlayDelayQueue((snap) => {
     // Ignore stale HTTP polls older than what WS already showed
     if (snapshot && snap.version < snapshot.version) return;
     snapshot = snap;
     error = null;
+  });
+
+  function ingestSnapshot(snap: OverlaySnapshot) {
+    const urlDelay =
+      typeof window !== 'undefined' ? parseOverlayDelaySeconds(window.location.search) : null;
+    delaySeconds = resolveOverlayDelaySeconds(urlDelay, snap.data.overlay_delay_seconds);
+    delayQueue.setDelayMs(delaySeconds * 1000);
+    // First paint without wait so OBS Browser Source is not stuck on «подключение».
+    if (snapshot === null) {
+      delayQueue.setDelayMs(0);
+      delayQueue.push(snap);
+      delayQueue.setDelayMs(delaySeconds * 1000);
+      return;
+    }
+    delayQueue.push(snap);
   }
 
   async function pullHttp(id: string) {
@@ -37,7 +60,7 @@
       const res = await fetch(`/api/v1/matches/${encodeURIComponent(id)}/overlay`);
       if (!res.ok) return;
       const raw: unknown = await res.json();
-      applySnapshot(parseOverlaySnapshot(raw));
+      ingestSnapshot(parseOverlaySnapshot(raw));
     } catch {
       // WS remains primary; poll is best-effort
     }
@@ -53,12 +76,14 @@
     }
 
     if (isWatchPath(path)) {
-      const token = resolveWatchInviteToken(path, search);
+      const token = resolveWatchInviteToken(path, search, window.location.hash);
+      const saved = token ? null : loadWatchSession();
       mode = 'watch';
       watchToken = token;
+      watchSaved = saved;
       watchMediaMode = resolveMediaMode(search);
-      if (!token) {
-        error = 'Откройте /watch?token=<invite> или /watch/<invite>';
+      if (!token && !saved) {
+        error = 'Нет ссылки. Откройте ту, что прислал организатор.';
       }
       return;
     }
@@ -67,7 +92,7 @@
     const id = resolveMatchId(path, search);
     matchId = id;
     if (!id) {
-      error = 'Укажите матч в URL: /overlay/{matchId} · или откройте /overlay-lab';
+      error = 'Нет номера матча. Для табло в OBS вставьте номер из сетки в адрес или откройте лабораторию.';
       return;
     }
 
@@ -76,7 +101,7 @@
     const url = buildOverlayWsUrl(id);
     const session = connectOverlayWs(url, {
       onSnapshot: (snap) => {
-        applySnapshot(snap);
+        ingestSnapshot(snap);
       },
       onStatus: (s) => {
         status = s;
@@ -95,6 +120,7 @@
 
     return () => {
       session.close();
+      delayQueue.dispose();
       window.clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -104,7 +130,7 @@
 {#if mode === 'lab'}
   <OverlayLab />
 {:else if mode === 'watch'}
-  {#if error && !watchToken}
+  {#if error && !watchToken && !watchSaved}
     <main class="watch-deny">
       <div class="card">
         <span class="mark">STK</span>
@@ -112,28 +138,28 @@
         <h1>Комментатор</h1>
         <p>{error}</p>
         <p class="tip">
-          Нужна ссылка «смотреть» от организатора (из блока «Ссылки для команды»).
+          Нужна ссылка «смотреть» из блока ссылок команде эфира.
         </p>
       </div>
     </main>
-  {:else if watchToken}
-    <WatchPage inviteToken={watchToken} mediaMode={watchMediaMode} />
+  {:else if watchToken || watchSaved}
+    <WatchPage inviteToken={watchToken || ''} savedSession={watchSaved} mediaMode={watchMediaMode} />
   {/if}
 {:else if error && !snapshot}
   <main class="boot">
     <div class="card">
       <span class="mark">STK</span>
       <p>{error}</p>
-      <p class="tip"><a href="/overlay-lab">Лаборатория оверлея</a></p>
+      <p class="tip"><a href="/overlay-lab">Лаборатория табло</a></p>
     </div>
   </main>
 {:else if matchId && snapshot}
-  <OverlayView {snapshot} connection={status} />
+  <OverlayView {snapshot} connection={status} {delaySeconds} />
 {:else if matchId}
   <main class="boot">
     <div class="card">
       <span class="mark">STK</span>
-      <p>Подключение к overlay…</p>
+      <p>Подключение к табло…</p>
       <div class="bar" aria-hidden="true"></div>
     </div>
   </main>
@@ -141,7 +167,7 @@
   <main class="boot">
     <div class="card">
       <span class="mark">STK</span>
-      <p>Загрузка…</p>
+      <p>Загружаем…</p>
       <div class="bar" aria-hidden="true"></div>
     </div>
   </main>

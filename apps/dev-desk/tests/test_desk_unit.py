@@ -60,6 +60,14 @@ def test_launch_live_cs2_rejects_bad_id() -> None:
         pass
 
 
+def test_organizer_bearer_from_env_requires_password(monkeypatch) -> None:
+    from server import platform
+
+    monkeypatch.delenv("STK_ORGANIZER_PASSWORD", raising=False)
+    monkeypatch.setenv("STK_ORGANIZER_USERNAME", "organizer")
+    assert platform.organizer_bearer_from_env() is None
+
+
 def test_platform_base_default(monkeypatch) -> None:
     from server import platform
 

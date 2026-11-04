@@ -5,6 +5,7 @@
   "scenes": [
     {
       "name": "waiting",
+      "music": true,
       "sources": [
         {
           "type": "browser_source",
@@ -19,31 +20,37 @@
     },
     {
       "name": "intro",
+      "music": true,
       "sources": [
         { "type": "browser_source", "name": "STK Overlay", "url": "http://127.0.0.1:8080/overlay/{{MATCH_ID}}", "width": 1920, "height": 1080 }
       ]
     },
     {
       "name": "teams",
+      "music": true,
       "sources": [
         { "type": "browser_source", "name": "STK Overlay", "url": "http://127.0.0.1:8080/overlay/{{MATCH_ID}}", "width": 1920, "height": 1080 }
       ]
     },
     {
       "name": "ingame",
+      "music": false,
       "sources": [
-        { "type": "game_capture_or_window", "name": "CS2 Spectator", "note": "Захват CS2 на том же ноутбуке" },
+        { "type": "game_capture_or_window", "name": "CS2 local", "note": "Один ПК: захват CS2. Глаз вкл только в режиме local." },
+        { "type": "media_source_srt", "name": "CS2 remote", "note": "Выезд: srt://host:8890?streamid=read:cs2/<MATCH_ID>. Глаз вкл только в режиме remote. Не отдельная сцена." },
         { "type": "browser_source", "name": "STK Overlay", "url": "http://127.0.0.1:8080/overlay/{{MATCH_ID}}", "width": 1920, "height": 1080 }
       ]
     },
     {
       "name": "break",
+      "music": true,
       "sources": [
         { "type": "browser_source", "name": "STK Overlay", "url": "http://127.0.0.1:8080/overlay/{{MATCH_ID}}", "width": 1920, "height": 1080 }
       ]
     },
     {
       "name": "winner",
+      "music": true,
       "sources": [
         { "type": "browser_source", "name": "STK Overlay", "url": "http://127.0.0.1:8080/overlay/{{MATCH_ID}}", "width": 1920, "height": 1080 }
       ]

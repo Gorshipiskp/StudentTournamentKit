@@ -14,6 +14,7 @@ from app.infrastructure.realtime.agent_auth import DEFAULT_DEV_TOKEN
 from app.infrastructure.realtime.signaling_hub import signaling_hub
 from app.infrastructure.security.turn_credentials import credentials_expired
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -23,6 +24,8 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
     os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     os.environ.setdefault("STK_AGENT_TOKEN", DEFAULT_DEV_TOKEN)
     os.environ.setdefault("TURN_SECRET", "dev_turn_secret_change_me")
     os.environ.setdefault("TURN_HOST", "127.0.0.1")
@@ -48,6 +51,7 @@ def _match(client: TestClient) -> str:
     match_id = f"m_sig_{uuid4().hex[:10]}"
     r = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": match_id,
             "game_server_id": "srv_sig",
@@ -61,6 +65,7 @@ def _match(client: TestClient) -> str:
 def _commentator_access(client: TestClient, match_id: str) -> str:
     inv = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "commentator"},
     )
     assert inv.status_code == 200, inv.text
@@ -157,6 +162,7 @@ def test_turn_credentials_agent_and_expiry(client: TestClient) -> None:
     # Judge session cannot get TURN
     inv = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "judge"},
     ).json()
     judge = client.post(

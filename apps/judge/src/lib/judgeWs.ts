@@ -31,15 +31,45 @@ export function connectJudgeWs(
   },
 ): JudgeWsHandles {
   let closed = false;
-  let timer: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let ws: WebSocket | null = null;
   let attempt = 0;
+  let gen = 0;
+
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
 
   const connect = () => {
     if (closed) return;
+    const myGen = ++gen;
+    const prev = ws;
+    ws = null;
+    if (prev) {
+      try {
+        prev.close();
+      } catch {
+        /* ignore */
+      }
+    }
     const url = buildJudgeWsUrl(matchId, accessToken);
-    ws = new WebSocket(url);
-    ws.onmessage = (ev) => {
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      if (myGen !== gen || closed) return;
+      const delay = Math.min(8000, 500 * 2 ** Math.min(attempt, 4));
+      attempt += 1;
+      timer = setTimeout(connect, delay);
+      return;
+    }
+    ws = socket;
+
+    socket.addEventListener('message', (ev) => {
+      if (myGen !== gen || closed) return;
       try {
         const msg = JSON.parse(String(ev.data)) as MatchStatusMessage;
         if (msg.type === 'match.status' && msg.match) {
@@ -49,16 +79,17 @@ export function connectJudgeWs(
       } catch {
         /* ignore */
       }
-    };
-    ws.onclose = () => {
-      if (closed) return;
-      attempt += 1;
+    });
+    socket.addEventListener('close', () => {
+      if (myGen !== gen || closed) return;
       const delay = Math.min(8000, 500 * 2 ** Math.min(attempt, 4));
-      timer = window.setTimeout(connect, delay);
-    };
-    ws.onerror = () => {
+      attempt += 1;
+      timer = setTimeout(connect, delay);
+    });
+    socket.addEventListener('error', () => {
+      if (myGen !== gen || closed) return;
       handlers.onError?.('WS статус недоступен — опрос HTTP');
-    };
+    });
   };
 
   connect();
@@ -66,7 +97,8 @@ export function connectJudgeWs(
   return {
     close: () => {
       closed = true;
-      if (timer) window.clearTimeout(timer);
+      gen += 1;
+      clearTimer();
       try {
         ws?.close();
       } catch {

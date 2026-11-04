@@ -14,15 +14,20 @@ FX_EVENT_TYPES = frozenset(
     {
         "bomb_planted",
         "bomb_defuse_start",
+        "bomb_defuse_abort",
         "bomb_defused",
         "bomb_exploded",
         "round_end",
     }
 )
 
+# Kill ticker lives in data.action so it never replaces bomb / round_win.
+ACTION_EVENT_TYPES = frozenset({"player_death"})
+
 _LABELS = {
     "bomb_planted": "Бомба заложена",
     "bomb_defuse_start": "Дефьюз",
+    "bomb_defuse_abort": "Бомба заложена",
     "bomb_defused": "Бомба разминирована",
     "bomb_exploded": "Взрыв",
     "round_end": "Победа в раунде",
@@ -31,6 +36,7 @@ _LABELS = {
 _TTL_MS = {
     "bomb_planted": 45_000,  # covers fuse + buffer; client may clear earlier
     "bomb_defuse_start": 12_000,
+    "bomb_defuse_abort": 45_000,
     "bomb_defused": 5_000,
     "bomb_exploded": 5_000,
     "round_end": 7_500,
@@ -53,6 +59,8 @@ def build_live_fx(
         kind = "round_win"
     elif event_type == "bomb_defuse_start":
         kind = "bomb_defusing"
+    elif event_type == "bomb_defuse_abort":
+        kind = "bomb_defuse_abort"
 
     fx: dict[str, Any] = {
         "kind": kind,
@@ -97,9 +105,113 @@ def build_live_fx(
             fx["timer_sec"] = DEFAULT_BOMB_TIMER_SEC
 
     if event_type == "bomb_defuse_start":
-        fx["has_kit"] = bool(payload.get("has_kit"))
+        has_kit = bool(payload.get("has_kit"))
+        fx["has_kit"] = has_kit
+        try:
+            dur = int(payload.get("timer_sec"))
+        except (TypeError, ValueError):
+            dur = 5 if has_kit else 10
+        if dur not in {5, 10}:
+            dur = 5 if has_kit else 10
+        fx["timer_sec"] = dur
+        fx["ttl_ms"] = dur * 1000 + 1_500
+        plant_left = payload.get("plant_timer_sec")
+        try:
+            if plant_left is not None:
+                fx["plant_timer_sec"] = max(0, int(plant_left))
+        except (TypeError, ValueError):
+            pass
+
+    if event_type == "bomb_defuse_abort":
+        timer = payload.get("timer_sec")
+        try:
+            if timer is not None:
+                fx["timer_sec"] = max(0, int(timer))
+        except (TypeError, ValueError):
+            pass
 
     return fx
+
+
+def _actor(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
+    raw = payload.get(key)
+    if not isinstance(raw, dict):
+        return None
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        return None
+    steam = raw.get("steam_id")
+    side = raw.get("side")
+    return {
+        "name": name,
+        "steam_id": str(steam).strip() if steam not in (None, "", "0") else None,
+        "side": side if side in {"team_a", "team_b"} else None,
+    }
+
+
+def build_live_action(
+    event_type: str,
+    payload: dict[str, Any] | None,
+    *,
+    sequence: int,
+    at: str | None = None,
+) -> dict[str, Any] | None:
+    """Compact kill/ace chip. Separate from data.fx (bomb timer must stay)."""
+    if event_type not in ACTION_EVENT_TYPES:
+        return None
+    payload = payload or {}
+    attacker = _actor(payload, "attacker")
+    victim = _actor(payload, "victim")
+    if victim is None and not str(payload.get("victim_name") or "").strip():
+        victim_name = str(payload.get("victim") or "").strip()
+        if victim_name:
+            victim = {"name": victim_name, "steam_id": None, "side": None}
+    if attacker is None:
+        attacker_name = str(payload.get("attacker") or payload.get("attacker_name") or "").strip()
+        if attacker_name:
+            attacker = {"name": attacker_name, "steam_id": None, "side": None}
+    if victim is None:
+        return None
+
+    kills = payload.get("kills_in_round")
+    try:
+        kill_n = int(kills) if kills is not None else 0
+    except (TypeError, ValueError):
+        kill_n = 0
+    ace = bool(payload.get("ace")) or kill_n >= 5
+    kind = "ace" if ace else "kill"
+    headshot = bool(payload.get("headshot"))
+    weapon = str(payload.get("weapon") or "").strip().lower()
+    if weapon.startswith("weapon_"):
+        weapon = weapon[7:]
+
+    if kind == "ace":
+        label = "Эйс"
+    elif attacker:
+        label = f"{attacker['name']} — {victim['name']}"
+    else:
+        label = victim["name"]
+
+    action: dict[str, Any] = {
+        "kind": kind,
+        "at": at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        "ttl_ms": 4_200 if kind == "ace" else 2_400,
+        "seq": int(sequence),
+        "label": label,
+        "headshot": headshot,
+        "weapon": weapon,
+        "victim_name": victim["name"],
+        "victim_steam_id": victim.get("steam_id"),
+        "victim_side": victim.get("side"),
+        "kills_in_round": kill_n,
+    }
+    if attacker:
+        action["attacker_name"] = attacker["name"]
+        action["attacker_steam_id"] = attacker.get("steam_id")
+        action["attacker_side"] = attacker.get("side")
+        if attacker.get("side") in {"team_a", "team_b"}:
+            action["side"] = attacker["side"]
+    return action
 
 
 MVP_FX_KEYS = ("mvp_name", "mvp_avatar_url", "mvp_reason", "mvp_steam_id")

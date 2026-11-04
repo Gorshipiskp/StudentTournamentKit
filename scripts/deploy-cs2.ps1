@@ -31,9 +31,16 @@ Write-Host "Repo root: $Root"
 Write-Host ""
 Write-Host "Dry-run plan (no SSH / no install on this machine):" -ForegroundColor Yellow
 
-if (Get-Command bash -ErrorAction SilentlyContinue) {
+$bashExe = $null
+foreach ($cand in @(
+    "C:\Program Files\Git\bin\bash.exe",
+    "C:\Program Files\Git\usr\bin\bash.exe"
+  )) {
+  if (Test-Path $cand) { $bashExe = $cand; break }
+}
+if ($bashExe) {
   try {
-    & bash $Bash --dry-run
+    & $bashExe $Bash --dry-run
     if ($LASTEXITCODE -ne 0) { throw "bash dry-run failed" }
   }
   catch {

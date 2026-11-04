@@ -59,8 +59,11 @@ def post_whip_publish(
     _require_match(match_id)
     try:
         issued = issue_mediamtx_bearer(match_id=match_id, action="publish")
-    except ValueError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except ValueError:
+        logger.exception("whip_publish_unavailable match_id=%s", match_id)
+        raise HTTPException(
+            status_code=503, detail="broadcast credentials unavailable"
+        ) from None
     logger.info("whip_publish issued match_id=%s path=%s ttl=%s", match_id, issued["path"], issued["ttl"])
     return public_credential_response(issued)
 
@@ -74,8 +77,11 @@ def post_whep_play(
     _require_match(match_id)
     try:
         issued = issue_mediamtx_bearer(match_id=match_id, action="read")
-    except ValueError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except ValueError:
+        logger.exception("whep_play_unavailable match_id=%s", match_id)
+        raise HTTPException(
+            status_code=503, detail="broadcast credentials unavailable"
+        ) from None
     claims = parse_mediamtx_bearer(issued["bearer"])
     ok = whep_sessions.try_acquire(
         match_id,

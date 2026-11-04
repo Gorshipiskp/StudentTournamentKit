@@ -50,6 +50,30 @@
   const need = 4;
   let progress = $derived(Math.min(100, Math.round((teams.length / need) * 100)));
   let readyForBracket = $derived(teams.length >= need);
+  let emptyRosters = $derived(teams.filter((t) => t.players.length === 0).length);
+  let missingSteam = $derived(
+    teams.reduce((n, t) => n + t.players.filter((p) => !p.steam_id).length, 0),
+  );
+  let nextHint = $derived.by(() => {
+    if (teams.length === 0) {
+      return 'Сначала добавьте команду формой ниже. Для сетки нужно 4 команды.';
+    }
+    if (!readyForBracket) {
+      const left = need - teams.length;
+      return left === 1
+        ? 'Ещё одна команда — потом можно собрать сетку.'
+        : `Ещё ${left} команды — потом можно собрать сетку.`;
+    }
+    if (emptyRosters > 0) {
+      return emptyRosters === 1
+        ? 'Сетка уже доступна. У одной команды нет игроков — добавьте ники.'
+        : `Сетка уже доступна. У ${emptyRosters} команд нет игроков — добавьте ники.`;
+    }
+    if (missingSteam > 0) {
+      return `Дальше — сетка. У ${missingSteam} игрок(ов) нет Steam: на живой сервер их не пустят.`;
+    }
+    return 'Команд достаточно. Дальше — сетка (кнопка внизу). Оформление эфира можно сделать позже.';
+  });
 
   onMount(() => {
     if (!getOrganizerToken()) {
@@ -197,7 +221,7 @@
   function avatarCaption(player: PlayerPublic): string {
     if (player.avatar_source === 'upload' || player.has_own_avatar) return 'своё фото';
     if (player.avatar_source === 'steam' || player.has_steam_avatar) return 'из Steam';
-    return 'нет Steam';
+    return 'нет фото';
   }
 
   function markAvatarBroken(playerId: string) {
@@ -277,20 +301,24 @@
 
 <AdminShell
   title="Команды"
-  subtitle={`${teams.length} / ${need} для сетки`}
+  subtitle={`${teams.length} из ${need} команд для сетки`}
   tournamentName={tournament?.name ?? null}
   {tournamentId}
   current="teams"
   {loading}
+  hint={nextHint}
 >
   {#snippet footer()}
     {#if readyForBracket}
       <a class="btn btn-primary" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}/bracket`}
-        >К сетке →</a
+        >Дальше: сетка</a
       >
     {:else}
-      <span class="muted">Ещё {need - teams.length}</span>
+      <span class="muted">Ещё {need - teams.length} до сетки</span>
     {/if}
+    <a class="btn btn-ghost" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}/branding`}
+      >Оформление</a
+    >
   {/snippet}
 
   <AdminStepper {tournamentId} current="teams" tournamentName={tournament?.name ?? null} />
@@ -378,15 +406,15 @@
               <div class="player-name">
                 <span>{p.nickname}{#if p.is_coach} <em class="muted">(тренер)</em>{/if}</span>
                 {#if p.steam_id}
-                  <span class="badge badge-live">привязан</span>
+                  <span class="badge badge-live">есть Steam</span>
                 {:else}
-                  <span class="badge badge-draft">нет</span>
+                  <span class="badge badge-draft">нет Steam</span>
                 {/if}
               </div>
               {#if p.steam_id}
                 <code class="steam-id">{p.steam_id}</code>
               {:else}
-                <span class="muted steam-hint">на сервер и эфир как личность не привязан</span>
+                <span class="muted steam-hint">без Steam на живой сервер не пустят</span>
               {/if}
               <div class="photo-actions">
                 <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => pickAvatar(p)}
@@ -405,7 +433,7 @@
                     type="button"
                     class="btn btn-ghost"
                     disabled={busy}
-                    onclick={() => void onPullSteam(p)}>Подтянуть из Steam</button
+                    onclick={() => void onPullSteam(p)}>Фото из Steam</button
                   >
                 {/if}
               </div>
@@ -430,7 +458,7 @@
                     autocomplete="off"
                   />
                 </label>
-                <button type="submit" class="btn btn-ghost" disabled={busy}>Сохранить Steam</button>
+                <button type="submit" class="btn btn-ghost" disabled={busy}>Сохранить</button>
               </form>
             </div>
             <button
@@ -441,7 +469,7 @@
             >
           </li>
         {:else}
-          <li class="empty muted">Пока нет игроков — добавьте ники ниже</li>
+          <li class="empty muted">Пока нет игроков — впишите ник в поля ниже</li>
         {/each}
       </ul>
 
@@ -483,7 +511,7 @@
       </form>
     </section>
   {:else}
-    <p class="empty muted">Добавьте первую команду формой выше.</p>
+    <p class="empty muted">Добавьте первую команду формой выше — без команд сетки не будет.</p>
   {/each}
 
   <ConfirmDialog

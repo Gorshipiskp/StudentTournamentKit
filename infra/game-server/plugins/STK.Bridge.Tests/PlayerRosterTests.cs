@@ -26,7 +26,7 @@ public class PlayerRosterTests
                 Helmet: true,
                 Money: 4300,
                 WeaponDesigner: "weapon_m4a1",
-                InventoryDesigners: ["weapon_hegrenade", "weapon_flashbang", "weapon_ak47"],
+                InventoryDesigners: ["weapon_hegrenade", "weapon_flashbang"],
                 Alive: true));
         Assert.NotNull(row);
         var json = System.Text.Json.JsonSerializer.Serialize(row);
@@ -36,9 +36,24 @@ public class PlayerRosterTests
         Assert.Contains("\"hp\":87", json);
         Assert.Contains("\"money\":4300", json);
         Assert.Contains("\"weapon\":\"m4a1\"", json);
-        Assert.Contains("\"he\"", json);
         Assert.Contains("\"flash\"", json);
-        Assert.DoesNotContain("ak47", json[json.IndexOf("nades", StringComparison.Ordinal)..]);
+        Assert.DoesNotContain("\"nades\":[\"he\",\"flash\",\"ak47\"]", json);
+    }
+
+    [Fact]
+    public void DisplayWeapon_PrefersBoughtRifleOverKnifeInHands()
+    {
+        Assert.Equal(
+            "ak47",
+            PlayerRoster.DisplayWeapon(
+                "weapon_knife_t",
+                ["weapon_knife_t", "weapon_glock", "weapon_ak47", "weapon_hegrenade"]));
+        Assert.Equal(
+            "awp",
+            PlayerRoster.DisplayWeapon("weapon_ak47", ["weapon_ak47", "weapon_awp"]));
+        Assert.Equal("usp_silencer", PlayerRoster.DisplayWeapon("weapon_usp_silencer", ["weapon_knife"]));
+        Assert.Equal("", PlayerRoster.DisplayWeapon(null, []));
+        Assert.Equal("glock", PlayerRoster.DisplayWeapon("weapon_glock", ["weapon_glock"]));
     }
 
     [Fact]

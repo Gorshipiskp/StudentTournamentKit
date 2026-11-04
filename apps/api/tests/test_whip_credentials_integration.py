@@ -13,6 +13,7 @@ from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.infrastructure.realtime.whep_sessions import whep_sessions
 from app.infrastructure.security.mediamtx_credentials import parse_mediamtx_bearer
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure() -> None:
@@ -58,6 +59,7 @@ def _match(client: TestClient) -> str:
     match_id = f"m_whip_{uuid4().hex[:10]}"
     r = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": match_id,
             "game_server_id": "srv_whip",
@@ -71,6 +73,7 @@ def _match(client: TestClient) -> str:
 def _commentator(client: TestClient, match_id: str) -> str:
     inv = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "commentator"},
     )
     assert inv.status_code == 200, inv.text
@@ -114,7 +117,9 @@ def test_whep_play_cap_and_auth(client: TestClient) -> None:
 
     # judge cannot
     inv = client.post(
-        "/api/v1/invites", json={"match_id": match_id, "role": "judge"}
+        "/api/v1/invites",
+        headers=organizer_headers(client),
+        json={"match_id": match_id, "role": "judge"},
     ).json()
     judge = client.post(
         "/api/v1/invites/redeem", json={"token": inv["token"]}

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.application.commands.apply_series import SeriesConflict, apply_series_action
 from app.application.commands.create_match import create_match
 from app.application.commands.game_server_registry import (
     RegistryConflict,
@@ -32,19 +33,44 @@ from app.application.commands.get_match_health import get_match_health
 from app.application.commands.get_match_join_list import (
     AllowlistError,
     add_allowlist_extra,
+    add_tournament_staff,
     apply_match_allowlist,
+    choose_door_teams,
+    confirm_duel_pair,
     get_match_join_list,
+    open_team_door,
+    remove_from_server,
+    remove_tournament_staff,
+    return_to_server,
+    select_duel_number,
 )
 from app.application.commands.update_production import (
     ProductionConflict,
     get_production,
     patch_production,
 )
+from app.domain.audit.entities import ACTOR_DIRECTOR, ACTOR_JUDGE, ACTOR_ORGANIZER
 from app.domain.identity.caps import CAP_JUDGE_RESOLVE, CAP_JUDGE_REVIEW
 from app.domain.identity.entities import InviteSession
+from app.domain.identity.organizer import OrganizerSession
+from app.domain.match.series import SeriesError
 from app.domain.match.game_command import TYPE_FORFEIT, TYPE_PAUSE, TYPE_RESUME
 from app.infrastructure.outbox.dispatcher import dispatch_pending
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from app.infrastructure.security.session_token import parse_session_token
+from app.application.commands.server_hold import (
+    break_broadcast,
+    cancel_match,
+    pause_server,
+    resume_server,
+    return_broadcast,
+)
+from app.presentation.http.deps.director_auth import (
+    DirectorAuthError,
+    RequireDirector,
+    RequireServerPause,
+    authorize_director_control,
+)
 from app.presentation.http.deps.invite_auth import require_match_caps
 from app.presentation.http.deps.organizer_auth import RequireOrganizer
 from app.presentation.http.middleware.correlation import get_correlation_id
@@ -96,6 +122,29 @@ class JoinListExtraBody(BaseModel):
     label: str | None = None
 
 
+class JoinListStaffBody(BaseModel):
+    steam_id: str
+    label: str | None = None
+
+
+class JoinListTeamsBody(BaseModel):
+    team_a_id: str
+    team_b_id: str
+
+
+class JoinListDuelBody(BaseModel):
+    duel: int
+
+
+class ServerSteamBody(BaseModel):
+    steam_id: str = Field(min_length=1, max_length=80)
+
+
+class JoinListPairBody(BaseModel):
+    player_a_id: str
+    player_b_id: str
+
+
 class ProductionPatchBody(BaseModel):
     desired_scene: str | None = None
     desired_stream: str | None = None
@@ -111,6 +160,7 @@ class OverlayOverrideBody(BaseModel):
     judge_banner: str | None = None
     player_cards_mode: str | None = None
     auto_mvp: bool | None = None
+    overlay_delay_seconds: float | None = None
     hide_mvp: bool | None = None
     clear: bool = False
 
@@ -120,7 +170,7 @@ class OverlayFxBody(BaseModel):
 
     kind: str | None = Field(
         default=None,
-        description="round_win | bomb_planted | bomb_defusing | bomb_defused | bomb_exploded",
+        description="round_win | bomb_* | kill | ace",
     )
     side: str | None = Field(default=None, description="team_a|team_b|ct|t for round_win")
     site: int | None = None
@@ -130,6 +180,10 @@ class OverlayFxBody(BaseModel):
     mvp_name: str | None = None
     mvp_reason: str | None = None
     mvp_steam_id: str | None = None
+    attacker_name: str | None = None
+    victim_name: str | None = None
+    weapon: str | None = None
+    headshot: bool | None = None
     clear: bool = False
 
 
@@ -145,7 +199,7 @@ class ScoreSyncBody(BaseModel):
     round: int | None = Field(default=None, ge=0)
 
 @router.post("")
-def post_match(body: CreateMatchBody) -> dict[str, Any]:
+def post_match(body: CreateMatchBody, _session: RequireOrganizer) -> dict[str, Any]:
     try:
         with SqlAlchemyUnitOfWork() as uow:
             match = create_match(
@@ -184,9 +238,9 @@ def get_match(match_id: str) -> dict[str, Any]:
 @router.get("/{match_id}/join-list")
 def get_match_join_list_endpoint(
     match_id: str,
-    _session: RequireOrganizer,
+    _session: RequireDirector,
 ) -> dict[str, Any]:
-    """Organizer: who from the match roster would be let onto the server."""
+    """Organizer or director: who the server would let in."""
     try:
         with SqlAlchemyUnitOfWork() as uow:
             return get_match_join_list(uow, match_id=match_id)
@@ -215,10 +269,128 @@ def post_match_join_list_extra(
         raise HTTPException(status_code=status, detail=exc.message) from exc
 
 
+@router.post("/{match_id}/join-list/staff")
+def post_match_join_list_staff(
+    match_id: str,
+    body: JoinListStaffBody,
+    _session: RequireOrganizer,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return add_tournament_staff(
+                uow,
+                match_id=match_id,
+                steam_raw=body.steam_id,
+                label=body.label,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        status = 409 if exc.code == "steam_duplicate" else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/staff/remove")
+def post_match_join_list_staff_remove(
+    match_id: str,
+    body: JoinListStaffBody,
+    _session: RequireOrganizer,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return remove_tournament_staff(
+                uow,
+                match_id=match_id,
+                steam_raw=body.steam_id,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/teams")
+def post_match_join_list_teams(
+    match_id: str,
+    body: JoinListTeamsBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return choose_door_teams(
+                uow,
+                match_id=match_id,
+                team_a_id=body.team_a_id,
+                team_b_id=body.team_b_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        status = 409 if exc.code == "map_live" else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/duel")
+def post_match_join_list_duel(
+    match_id: str,
+    body: JoinListDuelBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return select_duel_number(uow, match_id=match_id, duel=body.duel)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/pair")
+def post_match_join_list_pair(
+    match_id: str,
+    body: JoinListPairBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return confirm_duel_pair(
+                uow,
+                match_id=match_id,
+                player_a_id=body.player_a_id,
+                player_b_id=body.player_b_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        status = 409 if exc.code in {"map_live", "rounds"} else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+
+
+@router.post("/{match_id}/join-list/open-teams")
+def post_match_join_list_open_teams(
+    match_id: str,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return open_team_door(
+                uow,
+                match_id=match_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        status = 409 if exc.code in {"map_live", "rounds"} else 400
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+
+
 @router.post("/{match_id}/join-list/apply")
 def post_match_join_list_apply(
     match_id: str,
-    _session: RequireOrganizer,
+    _session: RequireDirector,
 ) -> dict[str, Any]:
     try:
         with SqlAlchemyUnitOfWork() as uow:
@@ -327,7 +499,9 @@ def get_match_health_endpoint(match_id: str) -> dict[str, Any]:
 
 @router.patch("/{match_id}/production")
 def patch_match_production(
-    match_id: str, body: ProductionPatchBody
+    match_id: str,
+    body: ProductionPatchBody,
+    _session: RequireDirector,
 ) -> dict[str, Any]:
     try:
         with SqlAlchemyUnitOfWork() as uow:
@@ -360,7 +534,9 @@ def get_match_overlay(match_id: str) -> dict[str, Any]:
 
 @router.post("/{match_id}/overlay/override")
 def post_overlay_override(
-    match_id: str, body: OverlayOverrideBody
+    match_id: str,
+    body: OverlayOverrideBody,
+    _session: RequireDirector,
 ) -> dict[str, Any]:
     """Manual overlay override (director). Never talks to OBS."""
     patch = body.model_dump(exclude_none=True, exclude={"clear"})
@@ -383,7 +559,11 @@ def post_overlay_override(
 
 
 @router.post("/{match_id}/overlay/fx")
-def post_overlay_fx(match_id: str, body: OverlayFxBody) -> dict[str, Any]:
+def post_overlay_fx(
+    match_id: str,
+    body: OverlayFxBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
     """Inject or clear ephemeral FX on overlay (lab / smoke). Pushes via WS."""
     try:
         with SqlAlchemyUnitOfWork() as uow:
@@ -399,6 +579,10 @@ def post_overlay_fx(match_id: str, body: OverlayFxBody) -> dict[str, Any]:
                 mvp_name=body.mvp_name,
                 mvp_reason=body.mvp_reason,
                 mvp_steam_id=body.mvp_steam_id,
+                attacker_name=body.attacker_name,
+                victim_name=body.victim_name,
+                weapon=body.weapon,
+                headshot=body.headshot,
                 clear=body.clear,
                 correlation_id=get_correlation_id() or None,
             )
@@ -409,6 +593,120 @@ def post_overlay_fx(match_id: str, body: OverlayFxBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     dispatch_pending()
     return message
+
+
+class SeriesBody(BaseModel):
+    action: str
+    action_id: str = Field(min_length=1, max_length=64)
+    expected_version: int | None = None
+    maps: list[str] | None = None
+    winner: str | None = None
+    by: str | None = None
+    side: str | None = None
+    mark: str | None = None
+    player_a_name: str | None = None
+    player_a_id: str | None = None
+    player_a_steam: str | None = None
+    player_b_name: str | None = None
+    player_b_id: str | None = None
+    player_b_steam: str | None = None
+    marks: list[str] | None = None
+
+
+def _series_bearer(authorization: str | None) -> str:
+    if not authorization:
+        raise HTTPException(status_code=401, detail="missing Authorization bearer")
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        raise HTTPException(status_code=401, detail="invalid Authorization bearer")
+    return value.strip()
+
+
+def _series_actor(principal: OrganizerSession | InviteSession) -> tuple[str, str | None]:
+    if isinstance(principal, OrganizerSession):
+        return ACTOR_ORGANIZER, None
+    if principal.role == "judge":
+        return ACTOR_JUDGE, principal.invite_id
+    return ACTOR_DIRECTOR, principal.invite_id
+
+
+def _invite_still_live(session: InviteSession) -> None:
+    with SqlAlchemyUnitOfWork() as uow:
+        invite = uow.invites.get(session.invite_id)
+    if invite is None or invite.is_revoked():
+        raise HTTPException(status_code=401, detail="invite revoked")
+
+
+def authorize_series_writer(
+    authorization: str | None,
+    match_id: str,
+    action: str,
+) -> OrganizerSession | InviteSession:
+    raw = _series_bearer(authorization)
+    try:
+        principal = authorize_director_control(raw, match_id)
+    except DirectorAuthError:
+        principal = None
+    if isinstance(principal, OrganizerSession):
+        return principal
+    if isinstance(principal, InviteSession):
+        _invite_still_live(principal)
+        return principal
+    if action not in {"void", "reset"}:
+        raise HTTPException(status_code=403, detail=f"missing capabilities: {CAP_JUDGE_REVIEW}")
+    try:
+        session = parse_session_token(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="invalid session") from exc
+    if not session.requires_match(match_id) or not session.has_cap(CAP_JUDGE_REVIEW):
+        raise HTTPException(status_code=403, detail=f"missing capabilities: {CAP_JUDGE_REVIEW}")
+    _invite_still_live(session)
+    return session
+
+
+@router.post("/{match_id}/series")
+def post_series(
+    match_id: str,
+    body: SeriesBody,
+    authorization: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Duel card. Judge may only undo a round or reset a duel that has not started its map."""
+    principal = authorize_series_writer(authorization, match_id, body.action)
+    actor_type, actor_id = _series_actor(principal)
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            result = apply_series_action(
+                uow,
+                match_id=match_id,
+                action=body.action,
+                action_id=body.action_id.strip(),
+                expected_version=body.expected_version,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                correlation_id=get_correlation_id() or None,
+                maps=body.maps,
+                winner=body.winner,
+                by=body.by,
+                side=body.side,
+                mark=body.mark,
+                player_a_name=body.player_a_name,
+                player_a_id=body.player_a_id,
+                player_a_steam=body.player_a_steam,
+                player_b_name=body.player_b_name,
+                player_b_id=body.player_b_id,
+                player_b_steam=body.player_b_steam,
+                marks=body.marks,
+            )
+            uow.commit()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SeriesConflict as exc:
+        raise HTTPException(status_code=409, detail=exc.code) from exc
+    except SeriesError as exc:
+        detail = " ".join(exc.reasons) if exc.reasons else exc.code
+        raise HTTPException(status_code=400, detail=detail) from exc
+    dispatch_pending()
+    return result
 
 
 @router.post("/{match_id}/score-sync")
@@ -540,17 +838,131 @@ def _issue(match_id: str, command_type: str, body: CommandBody) -> dict[str, Any
 
 
 @router.post("/{match_id}/commands/pause")
-def post_pause(match_id: str, body: CommandBody | None = None) -> dict[str, Any]:
+def post_pause(
+    match_id: str,
+    _session: RequireOrganizer,
+    body: CommandBody | None = None,
+) -> dict[str, Any]:
     return _issue(match_id, TYPE_PAUSE, body or CommandBody())
 
 
 @router.post("/{match_id}/commands/resume")
-def post_resume(match_id: str, body: CommandBody | None = None) -> dict[str, Any]:
+def post_resume(
+    match_id: str,
+    _session: RequireOrganizer,
+    body: CommandBody | None = None,
+) -> dict[str, Any]:
     return _issue(match_id, TYPE_RESUME, body or CommandBody())
 
 
+def _server_hold(match_id: str, action: str) -> dict[str, Any]:
+    runner = {
+        "pause": pause_server,
+        "resume": resume_server,
+        "break": break_broadcast,
+        "return": return_broadcast,
+    }[action]
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return runner(
+                uow,
+                match_id=match_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{match_id}/server/pause")
+def post_server_pause(
+    match_id: str,
+    _session: RequireServerPause,
+) -> dict[str, Any]:
+    return _server_hold(match_id, "pause")
+
+
+@router.post("/{match_id}/server/resume")
+def post_server_resume(
+    match_id: str,
+    _session: RequireServerPause,
+) -> dict[str, Any]:
+    return _server_hold(match_id, "resume")
+
+
+@router.post("/{match_id}/server/break")
+def post_server_break(
+    match_id: str,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    return _server_hold(match_id, "break")
+
+
+@router.post("/{match_id}/server/return")
+def post_server_return(
+    match_id: str,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    return _server_hold(match_id, "return")
+
+
+@router.post("/{match_id}/server/cancel")
+def post_server_cancel(
+    match_id: str,
+    session: RequireDirector,
+) -> dict[str, Any]:
+    actor_type, actor_id = _series_actor(session)
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return cancel_match(
+                uow,
+                match_id=match_id,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{match_id}/server/remove")
+def post_server_remove(
+    match_id: str,
+    body: ServerSteamBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    return _server_door(match_id, body.steam_id, remove_from_server)
+
+
+@router.post("/{match_id}/server/restore")
+def post_server_restore(
+    match_id: str,
+    body: ServerSteamBody,
+    _session: RequireDirector,
+) -> dict[str, Any]:
+    return _server_door(match_id, body.steam_id, return_to_server)
+
+
+def _server_door(match_id: str, steam_id: str, runner: Any) -> dict[str, Any]:
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            return runner(
+                uow,
+                match_id=match_id,
+                steam_raw=steam_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AllowlistError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
 @router.post("/{match_id}/commands/forfeit")
-def post_forfeit(match_id: str, body: CommandBody) -> dict[str, Any]:
+def post_forfeit(
+    match_id: str, body: CommandBody, _session: RequireOrganizer
+) -> dict[str, Any]:
     return _issue(match_id, TYPE_FORFEIT, body)
 
 

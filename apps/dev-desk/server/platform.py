@@ -14,6 +14,23 @@ def platform_base() -> str:
     return f"http://127.0.0.1:{port}"
 
 
+def organizer_bearer_from_env() -> str | None:
+    """Login using root .env — desk binds 127.0.0.1 only."""
+    user = (os.environ.get("STK_ORGANIZER_USERNAME") or "organizer").strip()
+    password = (os.environ.get("STK_ORGANIZER_PASSWORD") or "").strip()
+    if not password:
+        return None
+    code, resp = platform_request(
+        "POST",
+        "/api/v1/auth/login",
+        body={"username": user, "password": password},
+    )
+    if code != 200 or not isinstance(resp, dict):
+        return None
+    token = resp.get("access_token")
+    return str(token) if isinstance(token, str) and token else None
+
+
 def platform_request(
     method: str,
     path: str,

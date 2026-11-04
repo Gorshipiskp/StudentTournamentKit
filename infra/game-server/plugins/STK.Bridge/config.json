@@ -1,7 +1,7 @@
 ﻿{
     "PlatformUrl":  "http://127.0.0.1:8000",
     "WebhookSecret":  "dev_webhook_secret_change_me",
-    "MatchId":  "1d081596-abe7-4ca8-8a8b-ec7180967eda",
+    "MatchId":  "9187caf7-906d-4ee7-9f5e-ff9d4da22930",
     "ServerId":  "srv_local",
     "ProtocolVersion":  "1",
     "BridgeVersion":  "0.2.0",

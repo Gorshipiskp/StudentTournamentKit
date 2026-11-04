@@ -51,9 +51,7 @@ npm run dev
 
 ```powershell
 cd apps/director-agent
-copy .env.example .env
-# STK_MATCH_ID=m_dev
-# STK_AGENT_TOKEN=dev_agent_token_change_me   # как в корневом .env Platform
+# ключ агента и пароль OBS — корневой .env, экран «Настройки»
 
 go test ./...
 go build -o stk-director-agent.exe ./cmd/agent
@@ -105,7 +103,7 @@ Agent **не** кодирует видео. Только OBS WebSocket (сцен
 1. MediaMTX: `docker compose --profile whip up -d mediamtx`
 2. Agent с реальным OBS (**без** `--live-webrtc` / без `--fake-webrtc` на матч-день)
 3. `POST /api/v1/matches/{id}/whip-publish` → OBS Service **WHIP** → Start Streaming
-4. `/watch?token=…` (default WHEP)
+4. `/watch?token=…` (default WHEP). Звук CS — если OBS отдал аудио на WHIP (mix-minus, без миков кастеров). Fake `?media=fake` — без звука.
 
 Контракт: [`docs/WEBRTC-CONTRACT.md`](../../docs/WEBRTC-CONTRACT.md) protocol 2.  
 Трек: [`live_whip`](../../docs/ALPHA-LIVE-TRACKS.md). Smoke: [TZ011-OWNER-SMOKE](../../workers/developer/notes/TZ011-OWNER-SMOKE.md).

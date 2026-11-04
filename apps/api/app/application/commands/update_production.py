@@ -15,7 +15,11 @@ from app.domain.audit.entities import (
     ACTION_DIRECTOR_SCENE_CHANGE,
     ACTOR_DIRECTOR,
 )
-from app.domain.production.entities import PRODUCTION_DESIRED_CHANGED
+from app.domain.overlay.merge_policy import resolved_overlay_delay_seconds
+from app.domain.production.entities import (
+    PRODUCTION_DESIRED_CHANGED,
+    ProductionSession,
+)
 from app.domain.production.messages import (
     ALLOWED_SCENES,
     ALLOWED_STREAMS,
@@ -39,7 +43,31 @@ def get_production(uow: UnitOfWork, *, match_id: str) -> dict[str, Any]:
         seed_overlay_and_production(uow, match)
         session = uow.production.get(match_id)
     assert session is not None
-    return session.to_public_dict()
+    return production_public(uow, session)
+
+
+def overlay_delay_for_match(uow: UnitOfWork, match_id: str) -> float:
+    overlay = uow.overlays.get(match_id)
+    if overlay is None:
+        return 0.0
+    data = overlay.data if isinstance(overlay.data, dict) else None
+    overrides = overlay.manual_overrides if isinstance(overlay.manual_overrides, dict) else None
+    return resolved_overlay_delay_seconds(data=data, overrides=overrides)
+
+
+def desired_push(uow: UnitOfWork, session: ProductionSession) -> dict[str, Any]:
+    return desired_message(
+        session,
+        overlay_delay_seconds=overlay_delay_for_match(uow, session.match_id),
+    )
+
+
+def production_public(uow: UnitOfWork, session: ProductionSession) -> dict[str, Any]:
+    pub = session.to_public_dict()
+    pub["desired"]["overlay_delay_seconds"] = overlay_delay_for_match(
+        uow, session.match_id
+    )
+    return pub
 
 
 def patch_production(
@@ -92,7 +120,7 @@ def patch_production(
             event_type=PRODUCTION_DESIRED_CHANGED,
             aggregate_type="production",
             aggregate_id=match_id,
-            payload={"message": desired_message(session)},
+            payload={"message": desired_push(uow, session)},
             correlation_id=correlation_id,
         )
     )
@@ -114,7 +142,7 @@ def patch_production(
             notify=True,
         )
 
-    return session.to_public_dict()
+    return production_public(uow, session)
 
 
 def apply_agent_actual(
@@ -153,7 +181,7 @@ def apply_agent_actual(
         session.agent_status = agent_status
 
     uow.production.save(session)
-    return session.to_public_dict()
+    return production_public(uow, session)
 
 
 def set_agent_connection_status(

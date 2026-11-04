@@ -13,6 +13,7 @@ from app.infrastructure.adapters.cs2.hmac_util import sign_body
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -21,6 +22,9 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_USER", "stk")
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
+    os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -44,6 +48,7 @@ def test_ingest_score_visible_on_get_and_duplicate_noop(client: TestClient) -> N
 
     created = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": match_id,
             "game_server_id": server_id,

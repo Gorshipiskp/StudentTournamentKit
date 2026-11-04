@@ -11,6 +11,7 @@ from app.domain.identity.caps import CAP_JUDGE_REVIEW
 from app.domain.match.messages import PROTOCOL_VERSION, TYPE_MATCH_STATUS
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from app.infrastructure.realtime.judge_hub import judge_hub
+from app.infrastructure.realtime.ws_wait import cancel_pending_tasks
 from app.infrastructure.security.session_token import parse_session_token
 
 logger = logging.getLogger("stk.ws.judge")
@@ -32,24 +33,29 @@ def _extract_token(websocket: WebSocket) -> str | None:
 async def ws_judge(websocket: WebSocket, match_id: str) -> None:
     token = _extract_token(websocket)
     if not token:
+        logger.warning("judge_ws_rejected match_id=%s reason=missing_token", match_id)
         await websocket.close(code=4401)
         return
     try:
         session = parse_session_token(token)
     except ValueError:
+        logger.warning("judge_ws_rejected match_id=%s reason=bad_token", match_id)
         await websocket.close(code=4401)
         return
     if not session.requires_match(match_id) or not session.has_cap(CAP_JUDGE_REVIEW):
+        logger.warning("judge_ws_rejected match_id=%s reason=not_allowed", match_id)
         await websocket.close(code=4403)
         return
 
     with SqlAlchemyUnitOfWork() as uow:
         invite = uow.invites.get(session.invite_id)
         if invite is None or invite.is_revoked():
+            logger.warning("judge_ws_rejected match_id=%s reason=invite_revoked", match_id)
             await websocket.close(code=4401)
             return
         match = uow.matches.get(match_id)
         if match is None:
+            logger.warning("judge_ws_rejected match_id=%s reason=match_not_found", match_id)
             await websocket.close(code=4404)
             return
         initial = {
@@ -60,6 +66,7 @@ async def ws_judge(websocket: WebSocket, match_id: str) -> None:
             "match": match.to_public_dict(),
         }
 
+    logger.info("judge_ws_connected match_id=%s", match_id)
     queue = await judge_hub.connect(match_id, websocket)
     try:
         await websocket.send_json(initial)
@@ -71,8 +78,7 @@ async def ws_judge(websocket: WebSocket, match_id: str) -> None:
                     {get_task, recv_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                for task in pending:
-                    task.cancel()
+                await cancel_pending_tasks(pending)
                 if get_task in done:
                     await websocket.send_json(get_task.result())
                 if recv_task in done:

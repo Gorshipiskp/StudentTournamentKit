@@ -12,6 +12,8 @@ import time
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from app.infrastructure.security.constant_time import secrets_equal
+
 Action = Literal["publish", "read"]
 
 _PREFIX = "mtx"
@@ -132,7 +134,7 @@ def parse_mediamtx_bearer(
     _pfx, body, sig = parts
     key = secret or resolve_mediamtx_auth_secret()
     expected = _sign(body, key)
-    if not hmac.compare_digest(sig, expected):
+    if not secrets_equal(sig, expected):
         raise ValueError("invalid mediamtx bearer signature")
     try:
         payload = json.loads(_b64url_decode(body).decode("utf-8"))

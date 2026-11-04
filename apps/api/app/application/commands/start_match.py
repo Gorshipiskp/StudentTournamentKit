@@ -25,6 +25,7 @@ from app.infrastructure.adapters.cs2.command_client import (
     GameCommandTransport,
     HttpGameCommandTransport,
 )
+from app.infrastructure.adapters.cs2.hmac_util import resolve_webhook_secret
 
 _TERMINAL = frozenset({MATCH_COMPLETED, MATCH_FORFEITED, MATCH_CANCELLED})
 _STARTABLE = frozenset(
@@ -267,30 +268,43 @@ def start_match_live(
 
         client = transport or HttpGameCommandTransport()
         steam_ids = collect_allowlist_steam_ids(uow, match_id=match.id)
-        al = client.send(
-            endpoint_base=match.game_endpoint_url,
-            command_id=str(uuid4()),
-            command_type=TYPE_ALLOWLIST,
-            match_id=match.id,
-            server_id=match.game_server_id,
-            payload={"steam_ids": steam_ids},
-            correlation_id=correlation_id,
-        )
-        record_allowlist_status(
-            match,
-            ack_status=al.ack_status,
-            error=al.error,
-            count=len(steam_ids),
-        )
-        uow.matches.save(match)
-        allowlist_ack = {
-            "ack_status": al.ack_status,
-            "http_status": al.http_status,
-            "error": al.error,
-            "count": len(steam_ids),
-            "steam_ids": steam_ids,
-            "empty_live_warning": len(steam_ids) == 0,
-        }
+        if not steam_ids:
+            allowlist_ack = {
+                "ack_status": None,
+                "http_status": None,
+                "error": None,
+                "count": 0,
+                "steam_ids": [],
+                "empty_live_warning": True,
+                "skipped": "empty",
+            }
+            al = None
+        else:
+            al = client.send(
+                endpoint_base=match.game_endpoint_url,
+                command_id=str(uuid4()),
+                command_type=TYPE_ALLOWLIST,
+                match_id=match.id,
+                server_id=match.game_server_id,
+                payload={"steam_ids": steam_ids},
+                correlation_id=correlation_id,
+                command_secret=resolve_webhook_secret(match.webhook_secret),
+            )
+            record_allowlist_status(
+                match,
+                ack_status=al.ack_status,
+                error=al.error,
+                count=len(steam_ids),
+            )
+            uow.matches.save(match)
+            allowlist_ack = {
+                "ack_status": al.ack_status,
+                "http_status": al.http_status,
+                "error": al.error,
+                "count": len(steam_ids),
+                "steam_ids": steam_ids,
+                "empty_live_warning": False,
+            }
         if send_load_match and not already:
             ack = client.send(
                 endpoint_base=match.game_endpoint_url,
@@ -300,12 +314,13 @@ def start_match_live(
                 server_id=match.game_server_id,
                 payload={"map": match.map_name or "de_mirage"},
                 correlation_id=correlation_id,
+                command_secret=resolve_webhook_secret(match.webhook_secret),
             )
             load_ack = {
                 "ack_status": ack.ack_status,
                 "http_status": ack.http_status,
                 "error": ack.error,
-                "note": "Bridge may stub LoadMatch until MatchZy load is wired",
+                "note": "changelevel is queued; MatchZy config is still set on the server",
             }
 
     uow.commit()

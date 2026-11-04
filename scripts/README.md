@@ -2,6 +2,8 @@
 
 Скрипты локальной разработки и проверок StudentTournamentKit.
 
+**Запуск по ролям (обёртки и памятки):** [docs/launch/README.md](../docs/launch/README.md) · папка `docs/launch/run/`.
+
 Операторский день матча: [`docs/PRODUCTION-RUNBOOK.md`](../docs/PRODUCTION-RUNBOOK.md).  
 После `git pull` (migrate, profiles): [`docs/UPDATE.md`](../docs/UPDATE.md).
 
@@ -10,12 +12,14 @@
 | **`dev-desk.ps1`** | **Dev Desk** (TZ012): UI :5199 + при необходимости Desk API :7199 — [apps/dev-desk/README.md](../apps/dev-desk/README.md) |
 | **`dev-desk-api.ps1`** | Только **Dev Desk API** на `127.0.0.1:7199` (оркестратор процессов) |
 | **`live-cs2-local.ps1`** | **Один клик Live CS2:** .env → API → overlay/judge/agent → матч → start-live → Bridge (+ DS) |
-| **`dev-remote.ps1`** | **Dev (remote MySQL):** API + frontends + agent + MediaMTX (WHIP/WHEP) |
-| **`dev-remote.sh`** | То же для bash/WSL |
+| **`dev-remote.ps1`** | **Dev (remote MySQL):** API + overlay + dashboard + judge + agent + MediaMTX |
+| **`dev-remote.sh`** | Облегчённый bash: API + overlay + dashboard (без judge / agent / MediaMTX) |
 | **`alpha-dry-run.ps1`** | **Alpha Fake E2E:** preconditions + `verify.ps1` + human checklist |
 | `verify.ps1` | GATE: pytest, сборки, fake-cs2, go test |
-| `verify.sh` | То же для bash |
-| `deploy-cs2.sh` | CS2 VPS install — **`--dry-run` по умолчанию** |
+| `verify.sh` | Тот же GATE для bash / WSL (на Windows канон — `verify.ps1`) |
+| `cs2-up.sh` | **VPS-B день матча:** отказ без секретов, старт dedicated |
+| `install-linux-cs2-plugins.sh` | **Linux DS:** Metamod + CSS + MatchZy + Bridge (`--dry-run` в CI) |
+| `deploy-cs2.sh` | Первый Linux-образ: steamcmd-бинарь + вызов установщика; **не** `app_update 730` |
 | `deploy-cs2.ps1` | Windows-хелпер для deploy-cs2 |
 | **`install-local-cs2-plugins.ps1`** | **@owner Windows DS:** Metamod + CSS + MatchZy + STK.Bridge |
 
@@ -166,6 +170,8 @@ cd apps/director-agent
 
 ### bash / WSL
 
+Облегчённый стек: **API + overlay + dashboard**. Judge, Director Agent и MediaMTX — только в `dev-remote.ps1`.
+
 ```bash
 cd /path/to/BestCSTournaments
 chmod +x scripts/dev-remote.sh
@@ -200,8 +206,9 @@ ALLOW_LOCAL_DB=1 ./scripts/dev-remote.sh    # localhost MySQL
 
 Локальный pytest по умолчанию смотрит на compose MySQL `:3307` (см. скрипт). Remote БД для verify не обязательна.  
 **TZ011:** Fake CI **без** MediaMTX/OBS; баннер VERIFY OK — TZ011. Owner WHIP — [TZ011-OWNER-SMOKE](../workers/developer/notes/TZ011-OWNER-SMOKE.md).  
-**TZ009:** Fake CI **без** CS2 DS; Live DS — [TZ009-OWNER-SMOKE](../workers/developer/notes/TZ009-OWNER-SMOKE.md).
-**TZ008:** go test включает Fake WebRTC + unit live_track **без** OBS.
+**TZ009:** Fake CI **без** CS2 DS; Live DS — [TZ009-OWNER-SMOKE](../workers/developer/notes/TZ009-OWNER-SMOKE.md).  
+**TZ008:** go test включает Fake WebRTC + unit live_track **без** OBS.  
+**TZ016:** compose overlay `docker-compose.broadcast.yml` + `cs2-up.sh` отказ без секретов (без `app_update 730`).
 
 ---
 
@@ -230,15 +237,14 @@ cd C:\BestCSTournaments
 **Exit code:** ≠ 0 если нет `.env`/артефактов, упал migrate или `verify.ps1`.  
 API down при probe — предупреждение, не провал (стек поднимают руками).
 
-### Итог P4 (gap check, 2026-08-12)
+### Итог проверки скриптов (2026-08-15)
 
 | Находка | Статус |
 |---------|--------|
-| `verify.ps1` / pytest / builds | OK — блокеров нет |
-| Operator guides отсутствуют в precheck | **исправлено** — `docs/alpha/*.md` обязательны |
-| Human steps без ссылок на памятки | **исправлено** |
-| API down на probe | ожидаемо без поднятого стека; не блокер |
-| `verify.ps1` ещё с баннером TZ006 | не блокер Alpha; строка TZ007 — P6 |
-| live_cs2 / live_webrtc / live_twitch | blocked (optional) |
+| `verify.ps1` (полный GATE) | OK — 167 pytest, фронты, agent |
+| `verify.sh` | twin GATE (venv Windows/Linux, whip/broadcast, cs2-up) |
+| `dev-remote.sh` | легче `.ps1`: нет judge / agent / MediaMTX |
+| Ссылки плагинов Metamod/CSS/MatchZy | HTTP 200 |
+| `live_cs2` / WHIP / выездной эфир | gate_ready; owner smoke отдельно |
 
 Связанные smokes: TZ002–006 OWNER-SMOKE · чеклист: ALPHA-RUNBOOK · гайды: `docs/alpha/`.

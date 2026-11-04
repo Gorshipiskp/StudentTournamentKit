@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 
+from app.application.unit_of_work import UnitOfWork
 from app.domain.match.messages import (
     JUDGE_NOTIFY_EVENTS,
     PROTOCOL_VERSION,
@@ -16,6 +18,11 @@ from app.domain.shared.outbox import OutboxMessage
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 
 logger = logging.getLogger("stk.outbox")
+
+# A handler that fails once (a blip) is tried again on the next pass.
+# After this many failures the message is marked done so one bad row
+# cannot sit at the head of the queue forever.
+_HANDLER_TRIES = 3
 
 
 def handle_outbox_message(message: OutboxMessage) -> None:
@@ -74,16 +81,62 @@ def handle_outbox_message(message: OutboxMessage) -> None:
         )
 
 
-def dispatch_pending(*, limit: int = 100) -> int:
-    """Process unprocessed outbox rows; idempotent on already-processed."""
+def drain_outbox(
+    uow: UnitOfWork,
+    *,
+    now: datetime | None = None,
+    limit: int = 100,
+    handler: Callable[[OutboxMessage], None] | None = None,
+) -> tuple[int, bool]:
+    """Run pending handlers.
+
+    A one-off failure stays in the queue for the next pass.
+    A message that fails every time is marked done after a few tries,
+    so later messages still go out.
+
+    The bool is true when a row changed and must be committed, including
+    a failed attempt that is not done yet.
+    """
+    run = handler or handle_outbox_message
+    pending = uow.outbox.list_unprocessed(limit=limit)
+    when = now or datetime.now(UTC)
     processed = 0
-    with SqlAlchemyUnitOfWork() as uow:
-        pending = uow.outbox.list_unprocessed(limit=limit)
-        now = datetime.now(UTC)
-        for message in pending:
-            handle_outbox_message(message)
-            uow.outbox.mark_processed(message.id, when=now)
-            processed += 1
-        if processed:
-            uow.commit()
-    return processed
+    dirty = False
+    for message in pending:
+        try:
+            run(message)
+        except Exception:
+            tries = message.attempts + 1
+            message.attempts = tries
+            uow.outbox.record_attempt(message.id, tries)
+            dirty = True
+            logger.exception(
+                "outbox_handler_failed id=%s type=%s try=%s",
+                message.id,
+                message.event_type,
+                tries,
+            )
+            if tries < _HANDLER_TRIES:
+                continue
+            logger.error(
+                "outbox_gave_up id=%s type=%s",
+                message.id,
+                message.event_type,
+            )
+        uow.outbox.mark_processed(message.id, when=when)
+        dirty = True
+        processed += 1
+    return processed, dirty
+
+
+def dispatch_pending(*, limit: int = 100) -> int:
+    """Process unprocessed outbox rows. Never raises — HTTP already committed."""
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            processed, dirty = drain_outbox(uow, limit=limit)
+            if dirty:
+                uow.commit()
+            return processed
+    except Exception:
+        logger.exception("outbox_dispatch_failed")
+        return 0

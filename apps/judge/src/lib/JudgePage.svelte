@@ -3,10 +3,13 @@
   import {
     cancelReview,
     getMatch,
+    holdServer,
     humanApiError,
+    postSeries,
     matchStatusLabel,
     requestReview,
     resolveReview,
+    pauseStateLabel,
     reviewActionHint,
     reviewStatusLabel,
     type JudgeSession,
@@ -14,6 +17,7 @@
   } from './api';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { connectJudgeWs } from './judgeWs';
+  import { setLiveActionBusy } from '@stk/live-page';
 
   let { session }: { session: JudgeSession } = $props();
 
@@ -24,7 +28,12 @@
   let forfeitPick = $state(false);
   let live = $state(false);
   let confirmOpen = $state(false);
+
+  $effect(() => {
+    setLiveActionBusy(busy || confirmOpen || forfeitPick);
+  });
   let pendingForfeit = $state<'team_a' | 'team_b' | null>(null);
+  let pageLive = true;
 
   const canResolve = $derived(session.caps.includes('judge.resolve'));
   const matchEnded = $derived(
@@ -37,27 +46,34 @@
 
   async function refresh() {
     try {
-      match = await getMatch(session.matchId);
+      const next = await getMatch(session.matchId);
+      if (!pageLive) return;
+      match = next;
       err = null;
     } catch (e) {
+      if (!pageLive) return;
       err = humanApiError(e instanceof Error ? e.message : 'Ошибка статуса');
     }
   }
 
   onMount(() => {
+    pageLive = true;
     void refresh();
     const id = window.setInterval(() => void refresh(), 8000);
     const ws = connectJudgeWs(session.matchId, session.accessToken, {
       onStatus: (m) => {
+        if (!pageLive) return;
         match = m;
         err = null;
         live = true;
       },
       onError: () => {
+        if (!pageLive) return;
         live = false;
       },
     });
     return () => {
+      pageLive = false;
       window.clearInterval(id);
       ws.close();
     };
@@ -69,6 +85,25 @@
     } catch {
       /* ignore */
     }
+  }
+
+  async function hold(action: 'pause' | 'resume') {
+    await run(async () => {
+      const data = await holdServer(session.matchId, session.accessToken, action);
+      if (!data.confirmed) throw new Error('Сервер не ответил');
+    }, action === 'pause' ? 'Игра на паузе' : 'Пауза снята');
+  }
+
+  async function rollback(action: 'void' | 'reset') {
+    const current = match?.series;
+    if (!current) return;
+    await run(async () => {
+      await postSeries(session.matchId, session.accessToken, {
+        action,
+        action_id: crypto.randomUUID(),
+        expected_version: current.version,
+      });
+    }, action === 'void' ? 'Раунд снят' : 'Дуэль начата заново');
   }
 
   async function run(action: () => Promise<unknown>, okMsg: string) {
@@ -152,11 +187,11 @@
     <div class="brand-row">
       <span class="mark">STK</span>
       <div>
-        <p class="eyebrow muted">Панель судьи</p>
-        <h1 class="display">Матч</h1>
+        <p class="eyebrow muted">Судья</p>
+        <h1 class="display">Этот матч</h1>
       </div>
-      <span class="live" class:on={live} title={live ? 'Связь живая' : 'Опрос по таймеру'}>
-        {live ? 'онлайн' : 'офлайн'}
+      <span class="live" class:on={live} title={live ? 'Статус приходит сразу' : 'Обновляем раз в несколько секунд'}>
+        {live ? 'связь есть' : 'обновляем'}
       </span>
     </div>
     <p class="id muted">№ {shortId(session.matchId)}</p>
@@ -194,10 +229,46 @@
           <dd>{match.map ?? '—'}</dd>
         </div>
         <div>
-          <dt>Пауза на сервере</dt>
-          <dd>{match.actual_paused ? 'да' : 'нет'}</dd>
+          <dt>Пауза</dt>
+          <dd>{pauseStateLabel(match.actual_paused, match.desired_paused)}</dd>
         </div>
       </dl>
+      <div class="hold-row">
+        <button type="button" class="btn btn-warn" disabled={busy || matchEnded} onclick={() => void hold('pause')}>
+          Пауза
+        </button>
+        <button type="button" class="btn btn-ghost" disabled={busy || matchEnded} onclick={() => void hold('resume')}>
+          Снять паузу
+        </button>
+      </div>
+      <p class="dock-hint muted">Пауза сразу, не дожидаясь закупки. Картинку эфира судья не меняет.</p>
+
+      {#if match.series}
+        <section class="series" aria-label="Откат дуэли">
+          <h2>Дуэль {match.series.duel}</h2>
+          <p class="dock-hint muted">
+            Счёт дуэли
+            {match.series.rounds.filter((row) => row.winner === 'a').length}:{match.series.rounds.length -
+              match.series.rounds.filter((row) => row.winner === 'a').length}
+          </p>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            disabled={busy || match.series.phase !== 'duel' || match.series.rounds.length === 0}
+            onclick={() => void rollback('void')}
+          >
+            Отменить последний раунд
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            disabled={busy || match.series.phase === 'map'}
+            onclick={() => void rollback('reset')}
+          >
+            Дуэль заново
+          </button>
+        </section>
+      {/if}
 
       {#if match.judge_banner}
         <p class="banner-note">{match.judge_banner}</p>
@@ -205,7 +276,7 @@
     </section>
 
     {#if hint}
-      <p class="hint-card surface">{hint}</p>
+      <p class="hint-card surface" role="status">{hint}</p>
     {/if}
 
     <div class="spacer" aria-hidden="true"></div>
@@ -218,12 +289,12 @@
           {busy ? 'Отправляем…' : 'Запросить проверку'}
         </button>
       {:else if phase === 'requested'}
-        <p class="dock-hint muted">Ждём паузу на закупке следующего раунда.</p>
+        <p class="dock-hint muted">Ждём закупку следующего раунда — тогда игра встанет.</p>
         <button class="btn btn-warn" disabled={busy} onclick={() => void onCancel()}>
           {busy ? 'Отменяем…' : 'Отменить проверку'}
         </button>
       {:else if phase === 'pause_pending'}
-        <p class="dock-hint muted">Ждём подтверждение паузы…</p>
+        <p class="dock-hint muted">Ждём, пока игра встанет. Ничего нажимать не нужно.</p>
         <div class="pulse" aria-hidden="true"></div>
       {:else if phase === 'paused'}
         {#if canResolve && !forfeitPick}
@@ -249,6 +320,9 @@
         {/if}
       {/if}
     </section>
+  {:else if err}
+    <p class="hint-card surface" role="alert">{err}</p>
+    <button type="button" class="btn btn-ghost" onclick={() => void refresh()}>Обновить</button>
   {:else}
     <p class="loading muted">Загружаем статус матча…</p>
   {/if}
@@ -256,7 +330,7 @@
   {#if flash}
     <p class="toast ok" role="status">{flash}</p>
   {/if}
-  {#if err}
+  {#if err && match}
     <p class="toast bad" role="alert">{err}</p>
   {/if}
 </div>
@@ -420,6 +494,14 @@
   .spacer {
     flex: 1;
     min-height: 1rem;
+  }
+  .hold-row {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.85rem;
+  }
+  .hold-row .btn {
+    flex: 1;
   }
   .dock {
     position: fixed;

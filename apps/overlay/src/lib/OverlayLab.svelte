@@ -1,15 +1,23 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
   import OverlayView from './OverlayView.svelte';
   import type { OverlaySnapshot } from './snapshot';
   import { parseOverlaySnapshot } from './snapshot';
   import type { PlayerCardsMode } from './playerCardsMode';
+  import { redeemInvite, sceneLabel } from './watchAuth';
   import {
     buildLabFx,
     emptyLabSnapshot,
     mockPlayerCards,
+    applyMockAk47Buy,
+    applyMockHit,
+    applyMockKill,
+    buildLabAction,
     patchOverlayScene,
     postOverlayFx,
     postOverlayOverride,
+    setLabAccessToken,
+    stripLabSecretSearch,
     type LabFxKind,
   } from './overlayLab';
 
@@ -21,6 +29,7 @@
       : '',
   );
   let pushLive = $state(false);
+  let labAuthed = $state(false);
   let snapshot = $state<OverlaySnapshot>(emptyLabSnapshot());
   let note = $state<string | null>(null);
   let busy = $state(false);
@@ -33,7 +42,7 @@
     snapshot = mutator({
       ...snapshot,
       version: snapshot.version + 1,
-      data: { ...snapshot.data, fx: snapshot.data.fx ?? null },
+      data: { ...snapshot.data, fx: snapshot.data.fx ?? null, action: snapshot.data.action ?? null },
     });
   }
 
@@ -75,7 +84,7 @@
 
   async function clearFx() {
     if (!pushLive || !matchId.trim()) {
-      bumpLocal((s) => ({ ...s, data: { ...s.data, fx: null } }));
+      bumpLocal((s) => ({ ...s, data: { ...s.data, fx: null, action: null } }));
       note = 'FX сброшен (локально)';
       return;
     }
@@ -94,7 +103,7 @@
   async function setScene(scene: (typeof SCENES)[number]) {
     if (!pushLive || !matchId.trim()) {
       bumpLocal((s) => ({ ...s, data: { ...s.data, scene } }));
-      note = `Сцена: ${scene}`;
+      note = `Сцена: ${sceneLabel(scene)}`;
       return;
     }
     busy = true;
@@ -102,7 +111,7 @@
       await patchOverlayScene(matchId.trim(), scene);
       const res = await fetch(`/api/v1/matches/${encodeURIComponent(matchId.trim())}/overlay`);
       if (res.ok) snapshot = parseOverlaySnapshot(await res.json());
-      note = `Сцена на матче: ${scene}`;
+      note = `Сцена на матче: ${sceneLabel(scene)}`;
     } catch (e) {
       note = e instanceof Error ? e.message : String(e);
     } finally {
@@ -156,6 +165,88 @@
     note = 'Карточки состава (мок)';
   }
 
+  async function simulateBuy() {
+    if (!snapshot.data.player_cards) {
+      bumpLocal((s) => ({
+        ...s,
+        data: { ...s.data, scene: 'ingame', phase: 'freeze', player_cards: mockPlayerCards() },
+      }));
+      await tick();
+    }
+    bumpLocal((s) => {
+      const base = s.data.player_cards ?? mockPlayerCards();
+      return {
+        ...s,
+        data: {
+          ...s.data,
+          scene: 'ingame',
+          phase: 'freeze',
+          player_cards: applyMockAk47Buy(base),
+        },
+      };
+    });
+    note = 'Ash купил AK-47 (−$2700)';
+  }
+
+  async function ensureCards() {
+    if (snapshot.data.player_cards) return;
+    bumpLocal((s) => ({
+      ...s,
+      data: { ...s.data, scene: 'ingame', phase: 'live', player_cards: mockPlayerCards() },
+    }));
+    await tick();
+  }
+
+  async function simulateHit() {
+    await ensureCards();
+    bumpLocal((s) => {
+      const base = s.data.player_cards ?? mockPlayerCards();
+      return {
+        ...s,
+        data: { ...s.data, scene: 'ingame', phase: 'live', player_cards: applyMockHit(base) },
+      };
+    });
+    note = 'Ash получил урон';
+  }
+
+  async function simulateKill(headshot = false) {
+    await ensureCards();
+    const action = buildLabAction('kill', { headshot, weapon: 'ak47' });
+    bumpLocal((s) => {
+      const base = s.data.player_cards ?? mockPlayerCards();
+      return {
+        ...s,
+        data: {
+          ...s.data,
+          scene: 'ingame',
+          phase: 'live',
+          player_cards: applyMockKill(base),
+          action,
+        },
+      };
+    });
+    note = headshot ? 'Frost убил Ash в голову' : 'Frost убил Ash';
+  }
+
+  async function simulateAce() {
+    await ensureCards();
+    const action = buildLabAction('ace', { headshot: true, weapon: 'ak47' });
+    bumpLocal((s) => {
+      const base = s.data.player_cards ?? mockPlayerCards();
+      return {
+        ...s,
+        data: {
+          ...s.data,
+          scene: 'ingame',
+          phase: 'live',
+          player_cards: applyMockKill(base),
+          action,
+        },
+      };
+    });
+    note = 'Эйс';
+  }
+
   function hideMockCards() {
     bumpLocal((s) => ({
       ...s,
@@ -193,26 +284,73 @@
     bumpLocal((s) => ({ ...s, data: { ...s.data, phase } }));
     note = phase === 'buy' ? 'Фаза: закупка' : 'Фаза: раунд';
   }
+
+  function hideLabSecrets() {
+    if (typeof window === 'undefined') return;
+    const next = stripLabSecretSearch(window.location.search);
+    if (next === window.location.search) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${next}${window.location.hash}`,
+    );
+  }
+
+  onMount(() => {
+    let cancelled = false;
+    const q = new URLSearchParams(window.location.search);
+    const access = (q.get('access') || '').trim();
+    const invite = (q.get('token') || '').trim();
+    if (access) {
+      setLabAccessToken(access);
+      labAuthed = true;
+      hideLabSecrets();
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!invite) return;
+    void redeemInvite(invite)
+      .then((r) => {
+        if (cancelled) return;
+        hideLabSecrets();
+        if (!r.caps.includes('director.control')) {
+          note = 'В ссылке нет прав менять оверлей (нужен режиссёр)';
+          return;
+        }
+        setLabAccessToken(r.access_token);
+        labAuthed = true;
+        if (!matchId.trim() && r.match_id) matchId = r.match_id;
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        note = e instanceof Error ? e.message : String(e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
 </script>
 
 <div class="lab">
   <aside class="panel">
     <header class="head">
       <p class="eyebrow">StudentTournamentKit</p>
-      <h1>Лаборатория оверлея</h1>
+      <h1>Лаборатория табло</h1>
       <p class="hint">
-        Жмите кнопки — анимации в превью справа. Включите «На живой матч», чтобы слать в OBS
-        Browser Source через API.
+        Кнопки показывают анимации в превью справа. «На живой матч» шлёт в OBS: нужна ссылка
+        режиссёра или вход организатора. Без этого превью только здесь.
       </p>
     </header>
 
     <label class="field">
-      Match ID
-      <input type="text" bind:value={matchId} placeholder="m_… или uuid" spellcheck="false" />
+      Номер матча
+      <input type="text" bind:value={matchId} placeholder="номер из сетки, например m_dev" spellcheck="false" />
     </label>
 
     <label class="check">
-      <input type="checkbox" bind:checked={pushLive} disabled={!matchId.trim()} />
+      <input type="checkbox" bind:checked={pushLive} disabled={!matchId.trim() || !labAuthed} />
       На живой матч (WS → OBS)
     </label>
 
@@ -235,10 +373,13 @@
           >Бомба B</button
         >
         <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_defusing', { has_kit: true })}
-          >Дефьюз (кит)</button
+          >Дефьюз (кит 5 с)</button
         >
         <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_defusing', { has_kit: false })}
-          >Дефьюз</button
+          >Дефьюз (10 с)</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_defuse_abort')}
+          >Сорвали</button
         >
         <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_defused')}>Разминирована</button>
         <button type="button" class="btn" disabled={busy} onclick={() => fire('bomb_exploded')}>Взрыв</button>
@@ -264,11 +405,22 @@
 
     <section class="block">
       <h2>Карточки игроков</h2>
-      <p class="hint">Полоска внизу. Авто — только в закупке. Если состава нет — пусто.</p>
+      <p class="hint">Слева и справа, центр кадра свободен. Авто — только в закупке.</p>
       <div class="grid">
         <button type="button" class="btn primary" disabled={busy} onclick={showMockCards}
           >Показать карточки</button
         >
+        <button type="button" class="btn" disabled={busy} onclick={simulateBuy}
+          >Купить AK-47</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={simulateHit}>Урон</button>
+        <button type="button" class="btn" disabled={busy} onclick={() => simulateKill(false)}
+          >Фраг</button
+        >
+        <button type="button" class="btn" disabled={busy} onclick={() => simulateKill(true)}
+          >В голову</button
+        >
+        <button type="button" class="btn primary" disabled={busy} onclick={simulateAce}>Эйс</button>
         <button type="button" class="btn ghost" disabled={busy} onclick={hideMockCards}
           >Убрать карточки</button
         >
@@ -299,7 +451,7 @@
             class="btn"
             class:active={snapshot.data.scene === scene}
             disabled={busy}
-            onclick={() => setScene(scene)}>{scene}</button
+            onclick={() => setScene(scene)}>{sceneLabel(scene)}</button
           >
         {/each}
       </div>
@@ -311,7 +463,7 @@
         <p class="note" role="status">{note}</p>
       {/if}
       <p class="tip">
-        OBS: <code>/overlay/&lt;matchId&gt;</code> · эта панель: <code>/overlay-lab</code>
+        OBS: адрес табло <code>/overlay/номер-матча</code> · эта панель: <code>/overlay-lab</code>
       </p>
     </div>
   </aside>

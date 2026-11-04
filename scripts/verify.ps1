@@ -22,18 +22,30 @@ if (-not (Test-Path $EnvFile)) {
 Write-Host ""
 Write-Host "[1/7] artifacts (TZ010 Production Ready + prior)" -ForegroundColor Cyan
 $required = @(
+  "docs/launch/README.md",
+  "docs/launch/run/00-zapusk.ps1",
+  "docs/launch/run/_Stk-LaunchMenu.ps1",
+  "docs/launch/run/_test-launch-kit.ps1",
   "docs/PRODUCTION-RUNBOOK.md",
   "docs/PRODUCTION-RECOVERY.md",
   "docs/UPDATE.md",
+  "docs/TOURNAMENT-BROADCAST.md",
   "workers/developer/notes/TZ010-PROMPT-RUNBOOK.md",
   "workers/developer/notes/TZ010-OWNER-SMOKE.md",
   "workers/developer/notes/TZ010-RECON.md",
   "tasks/010_PRODUCTION-READY.md",
   "infra/game-server/CONTRACT.md",
   "infra/game-server/LOCAL-CS2-DS.md",
+  "scripts/live-cs2-local.ps1",
+  "scripts/install-local-cs2-plugins.ps1",
+  "scripts/cs2-up.sh",
+  "scripts/install-linux-cs2-plugins.sh",
+  "scripts/deploy-cs2.sh",
   "tools/fake-cs2/fake_cs2/cli.py",
   "infra/game-server/plugins/STK.Bridge/STK.Bridge.csproj",
   "infra/game-server/plugins/STK.Bridge/GameScoreReader.cs",
+  "infra/platform/docker-compose.yml",
+  "infra/platform/docker-compose.broadcast.yml",
   "infra/mediamtx/mediamtx.yml",
   "infra/mediamtx/README.md",
   "infra/mediamtx/spike/whep.html",
@@ -59,15 +71,19 @@ $required = @(
   "apps/overlay/src/lib/WatchPage.svelte",
   "apps/dashboard/src/lib/DirectorPage.svelte",
   "apps/dashboard/src/lib/MatchOps.svelte",
+  "apps/dashboard/src/lib/AdminDiagnosticsPage.svelte",
   "apps/api/app/application/commands/get_match_health.py",
+  "apps/api/app/application/commands/get_platform_diagnostics.py",
   "apps/api/app/application/commands/write_audit.py",
   "apps/api/app/application/commands/start_match.py",
   "apps/api/app/presentation/http/routers/whip.py",
+  "apps/api/app/presentation/http/routers/admin_diagnostics.py",
   "apps/api/app/infrastructure/security/mediamtx_credentials.py",
   "apps/api/tests/test_match_health_unit.py",
   "apps/api/tests/test_audit_unit.py",
   "apps/api/tests/test_match_ops_unit.py",
   "apps/api/tests/test_mediamtx_credentials_unit.py",
+  "apps/api/tests/test_admin_diagnostics_unit.py",
   "apps/api/tests/test_failures_a_e.py",
   "workers/developer/notes/TZ006-OWNER-SMOKE.md",
   "workers/developer/notes/TZ007-OWNER-SMOKE.md",
@@ -86,19 +102,33 @@ $required = @(
   "workers/developer/notes/TZ014-OWNER-SMOKE.md",
   "workers/developer/notes/TZ015-PROMPT-RUNBOOK.md",
   "workers/developer/notes/TZ015-OWNER-SMOKE.md",
+  "workers/developer/notes/TZ016-PROMPT-RUNBOOK.md",
+  "workers/developer/notes/TZ016-OWNER-SMOKE.md",
+  "workers/developer/notes/TZ017-PROMPT-RUNBOOK.md",
+  "workers/developer/notes/TZ017-OWNER-SMOKE.md",
   "tasks/008_LIVE-WEBRTC.md",
   "tasks/009_LIVE-CS2-LOCAL.md",
   "tasks/011_OBS-WHIP.md",
   "tasks/013_PLAYER-IDENTITY.md",
   "tasks/014_SERVER-ALLOWLIST.md",
   "tasks/015_PLAYER-HUD.md",
+  "tasks/016_REMOTE-BROADCAST.md",
+  "tasks/017_SCENE-TRANSITIONS.md",
+  "apps/overlay/src/lib/sceneTransition.ts",
+  "apps/overlay/src/lib/scenes/SceneShutter.svelte",
   "apps/api/alembic/versions/0012_tournament_branding.py",
   "apps/api/alembic/versions/0013_match_audit_log.py",
   "apps/api/alembic/versions/0014_player_avatar.py",
   "apps/api/alembic/versions/0015_player_steam_avatar.py",
   "apps/api/alembic/versions/0016_match_allowlist_extra.py",
   "apps/api/alembic/versions/0017_match_allowlist_status.py",
-  "apps/api/alembic/versions/0018_match_live_players.py"
+  "apps/api/alembic/versions/0018_match_live_players.py",
+  "apps/api/alembic/versions/0019_match_series.py",
+  "apps/api/alembic/versions/0020_outbox_attempts.py",
+  "apps/api/app/domain/match/series.py",
+  "apps/api/tests/test_series_unit.py",
+  "apps/api/tests/test_series_auth_unit.py",
+  "infra/game-server/plugins/STK.Bridge/GameConsole.cs"
 )
 foreach ($rel in $required) {
   $p = Join-Path $Root $rel
@@ -107,6 +137,25 @@ foreach ($rel in $required) {
   }
 }
 Write-Host "OK artifacts"
+
+Write-Host ""
+Write-Host "launch kit (docs/launch/run)" -ForegroundColor Cyan
+$launchTest = Join-Path $Root "docs/launch/run/_test-launch-kit.ps1"
+powershell -NoProfile -File $launchTest
+if ($LASTEXITCODE -ne 0) {
+  throw "launch kit self-test failed"
+}
+Write-Host "OK launch kit"
+
+Write-Host ""
+Write-Host "TZ017 F7: no OBS stinger file in templates (Fake / no live OBS)" -ForegroundColor Cyan
+$tplDir = Join-Path $Root "apps/director-agent/templates"
+$stingers = @(Get-ChildItem -Path $tplDir -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -match '\.(webm|mov|mkv)$' })
+if ($stingers.Count -gt 0) {
+  throw ("F7: stinger must not be in git: {0}" -f ($stingers.FullName -join ", "))
+}
+Write-Host "OK TZ017 no stinger in templates"
 
 Write-Host ""
 Write-Host "[2/7] docker compose config (webrtc and whip profiles)" -ForegroundColor Cyan
@@ -124,6 +173,62 @@ if ($LASTEXITCODE -ne 0) {
   throw "compose --profile whip config failed"
 }
 Write-Host "OK compose config (coturn + mediamtx profiles; containers need not be up)"
+
+# TZ016 P2: overlay file exists and merges; do not `up` broadcast stack
+$broadcastFile = "infra/platform/docker-compose.broadcast.yml"
+docker compose --env-file .env -f $composeFile -f $broadcastFile config --quiet
+if ($LASTEXITCODE -ne 0) {
+  throw "compose -f yml -f broadcast.yml config failed"
+}
+Write-Host "OK compose broadcast overlay config (no container up)"
+
+# TZ016 P1: SRT path cs2/ is config-only — no live publisher required
+$mtxYml = Get-Content (Join-Path $Root "infra/mediamtx/mediamtx.yml") -Raw
+if ($mtxYml -notmatch '(?m)^srt:\s*yes\s*$') {
+  throw "infra/mediamtx/mediamtx.yml: expected srt: yes"
+}
+if ($mtxYml -notmatch [regex]::Escape("~^cs2/.+$")) {
+  throw "infra/mediamtx/mediamtx.yml: expected path ~^cs2/.+$"
+}
+Write-Host "OK mediamtx.yml srt + cs2/ (live SRT not required)"
+
+# TZ016 P3: Linux scripts syntax + cs2-up refuses missing secrets. Never steamcmd app_update 730.
+$bash = $null
+foreach ($cand in @(
+    "C:\Program Files\Git\bin\bash.exe",
+    "C:\Program Files\Git\usr\bin\bash.exe",
+    "C:\Program Files (x86)\Git\bin\bash.exe"
+  )) {
+  if (Test-Path $cand) { $bash = $cand; break }
+}
+if (-not $bash) {
+  $cmd = Get-Command bash -ErrorAction SilentlyContinue
+  if ($cmd -and $cmd.Source -notmatch '\\(System32|WindowsApps)\\') {
+    $bash = $cmd.Source
+  }
+}
+if (-not $bash) {
+  throw "Git Bash not found. Needed to syntax-check scripts/cs2-up.sh"
+}
+& $bash -n "scripts/cs2-up.sh"
+if ($LASTEXITCODE -ne 0) { throw "bash -n cs2-up.sh failed" }
+& $bash -n "scripts/install-linux-cs2-plugins.sh"
+if ($LASTEXITCODE -ne 0) { throw "bash -n install-linux-cs2-plugins.sh failed" }
+& $bash -n "scripts/deploy-cs2.sh"
+if ($LASTEXITCODE -ne 0) { throw "bash -n deploy-cs2.sh failed" }
+$env:STK_SKIP_DOTENV = "1"
+Remove-Item Env:PLATFORM_URL -ErrorAction SilentlyContinue
+Remove-Item Env:CS2_WEBHOOK_SECRET -ErrorAction SilentlyContinue
+Remove-Item Env:STK_SERVER_ID -ErrorAction SilentlyContinue
+& $bash "scripts/cs2-up.sh"
+if ($LASTEXITCODE -eq 0) { throw "cs2-up.sh must fail without PLATFORM_URL / CS2_WEBHOOK_SECRET / STK_SERVER_ID" }
+Write-Host "OK cs2-up.sh refuses missing secrets"
+& $bash "scripts/install-linux-cs2-plugins.sh" --dry-run
+if ($LASTEXITCODE -ne 0) { throw "install-linux-cs2-plugins.sh --dry-run failed" }
+& $bash "scripts/deploy-cs2.sh" --dry-run
+if ($LASTEXITCODE -ne 0) { throw "deploy-cs2.sh --dry-run failed" }
+Write-Host "OK linux plugin dry-run (CI does not download CS2)"
+Remove-Item Env:STK_SKIP_DOTENV -ErrorAction SilentlyContinue
 
 Write-Host ""
 Write-Host "[3/7] pytest apps/api" -ForegroundColor Cyan
@@ -263,10 +368,10 @@ finally {
 Write-Host "OK director-agent"
 
 Write-Host ""
-Write-Host "[7/7] alembic artifacts (0018 live players + prior)" -ForegroundColor Cyan
-$mig = Join-Path $Root "apps/api/alembic/versions/0018_match_live_players.py"
+Write-Host "[7/7] alembic artifacts (0020 outbox attempts + prior)" -ForegroundColor Cyan
+$mig = Join-Path $Root "apps/api/alembic/versions/0020_outbox_attempts.py"
 if (-not (Test-Path $mig)) {
-  throw "missing alembic 0018_match_live_players"
+  throw "missing alembic 0020_outbox_attempts"
 }
 $migBrand = Join-Path $Root "apps/api/alembic/versions/0012_tournament_branding.py"
 if (-not (Test-Path $migBrand)) {
@@ -276,6 +381,8 @@ Write-Host "OK migrations artifact"
 
 Write-Host ""
 Write-Host "VERIFY OK - TZ010 Production Ready (Fake CI; live OBS/CS2/WHIP not required)" -ForegroundColor Green
+Write-Host "TZ017 scene transitions = gate_ready; @owner: TZ017-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
+Write-Host "TZ016 remote broadcast = gate_ready; @owner: TZ016-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
 Write-Host "TZ015 player HUD = gate_ready; @owner: TZ015-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
 Write-Host "TZ014 server allowlist = gate_ready; @owner: TZ014-OWNER-SMOKE.md -> done" -ForegroundColor Yellow
 Write-Host "TZ013 player identity = gate_ready; @owner: TZ013-OWNER-SMOKE.md -> done" -ForegroundColor Yellow

@@ -15,6 +15,7 @@ from app.application.commands.invite_tokens import (
 )
 from app.domain.identity.caps import (
     CAP_COMMENTATOR_WATCH,
+    CAP_DIRECTOR_CONTROL,
     CAP_JUDGE_RESOLVE,
     CAP_JUDGE_REVIEW,
     CAP_OVERLAY_READ,
@@ -46,6 +47,17 @@ def test_create_redeem_judge_caps() -> None:
     session = parse_session_token(redeemed.access_token)
     assert session.invite_id == created.invite.id
     assert session.has_cap(CAP_JUDGE_REVIEW)
+
+
+def test_redeem_director_caps() -> None:
+    uow = InMemoryUnitOfWork()
+    match_id = _match(uow, "m_dir")
+    created = create_invite(uow, match_id=match_id, role="director")
+    redeemed = redeem_invite(uow, raw_token=created.raw_token)
+    assert redeemed.session.role == "director"
+    assert CAP_DIRECTOR_CONTROL in redeemed.session.caps
+    assert CAP_OVERLAY_READ in redeemed.session.caps
+    assert CAP_JUDGE_REVIEW not in redeemed.session.caps
 
 
 def test_redeem_commentator_caps() -> None:

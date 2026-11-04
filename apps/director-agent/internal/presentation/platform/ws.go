@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,18 +15,27 @@ import (
 
 	"github.com/bestcstournaments/director-agent/internal/application"
 	"github.com/bestcstournaments/director-agent/internal/domain"
+	"github.com/bestcstournaments/director-agent/internal/infrastructure/logx"
 )
+
+// AgentPingInterval keeps the Platform socket alive (read deadline is 90s).
+const AgentPingInterval = 20 * time.Second
+
+const agentReadIdle = 90 * time.Second
 
 // Session talks to Platform Agent WS: receives desired, reports actual.
 type Session struct {
 	WSURL   string
 	Token   string
 	MatchID string
+	Version string
 
 	Reconciler *application.Reconciler
 
 	mu   sync.Mutex
 	conn *websocket.Conn
+
+	connectedOK bool
 }
 
 func (s *Session) ReportActual(ctx context.Context, actual domain.Actual, obsStatus string) error {
@@ -42,6 +52,14 @@ func (s *Session) ReportActual(ctx context.Context, actual domain.Actual, obsSta
 		"broadcast_status": "unknown",
 	}
 	return s.writeJSON(msg)
+}
+
+func (s *Session) CloseConn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != nil {
+		_ = s.conn.Close()
+	}
 }
 
 func (s *Session) writeJSON(v any) error {
@@ -64,19 +82,36 @@ func (s *Session) Run(ctx context.Context) error {
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
+		backoff = nextBackoff(backoff, s.connectedOK)
 		log.Printf("platform ws disconnected: %v; reconnect in %s", err, backoff)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(backoff):
 		}
-		if backoff < 8*time.Second {
-			backoff *= 2
-		}
 	}
 }
 
+func agentVersion(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "dev"
+	}
+	return v
+}
+
+func nextBackoff(current time.Duration, stayedUp bool) time.Duration {
+	if stayedUp {
+		return time.Second
+	}
+	next := current * 2
+	if next > 8*time.Second || next < current {
+		return 8 * time.Second
+	}
+	return next
+}
+
 func (s *Session) runOnce(ctx context.Context) error {
+	s.connectedOK = false
 	u, err := url.Parse(s.WSURL)
 	if err != nil {
 		return err
@@ -100,7 +135,12 @@ func (s *Session) runOnce(ctx context.Context) error {
 		s.mu.Unlock()
 	}()
 
-	log.Printf("connected to platform %s", u.Redacted())
+	log.Printf("connected to platform %s", logx.PublicURL(u.String()))
+	s.connectedOK = true
+
+	pingStop := make(chan struct{})
+	defer close(pingStop)
+	go s.pingLoop(ctx, pingStop)
 
 	// Hello — Platform replies with current desired (A12)
 	_ = s.writeJSON(map[string]any{
@@ -108,11 +148,11 @@ func (s *Session) runOnce(ctx context.Context) error {
 		"type":             "agent.hello",
 		"match_id":         s.MatchID,
 		"protocol_version": "1",
-		"agent_version":    "0.1.0",
+		"agent_version":    agentVersion(s.Version),
 	})
 
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(agentReadIdle))
 		_, data, err := conn.ReadMessage()
 		if err != nil {
 			return err
@@ -130,10 +170,34 @@ func (s *Session) runOnce(ctx context.Context) error {
 			if err := s.Reconciler.ApplyDesired(ctx); err != nil {
 				log.Printf("apply desired failed: %v", err)
 			}
-		case "production.actual_ack", "agent.pong", "error":
+		case "agent.pong":
+			// keepalive — do not log every 20s
+		case "production.actual_ack", "error":
 			log.Printf("platform ← %s", typ)
 		default:
 			log.Printf("platform ← ignore type=%s", typ)
+		}
+	}
+}
+
+func (s *Session) pingLoop(ctx context.Context, stop <-chan struct{}) {
+	ticker := time.NewTicker(AgentPingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			err := s.writeJSON(map[string]any{
+				"protocol": 1,
+				"type":     "agent.ping",
+				"match_id": s.MatchID,
+			})
+			if err != nil {
+				return
+			}
 		}
 	}
 }
@@ -150,7 +214,27 @@ func parseDesired(msg map[string]any) domain.Desired {
 	if st, ok := raw["stream"].(string); ok && st != "" {
 		d.Stream = st
 	}
+	d.OverlayDelaySeconds = overlayDelaySeconds(raw["overlay_delay_seconds"])
 	return d
+}
+
+func overlayDelaySeconds(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case json.Number:
+		f, err := n.Float64()
+		if err != nil {
+			return 0
+		}
+		return f
+	default:
+		return 0
+	}
 }
 
 // BuildAgentWSURL builds ws://host/ws/agent/{matchId} from platform base.

@@ -15,6 +15,7 @@ from app.infrastructure.adapters.cs2.hmac_util import sign_body
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 _FAKE_ROOT = Path(__file__).resolve().parents[3] / "tools" / "fake-cs2"
 if str(_FAKE_ROOT) not in sys.path:
@@ -27,6 +28,9 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_USER", "stk")
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
+    os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -73,6 +77,7 @@ def fake_and_match(client: TestClient):
     try:
         created = client.post(
             "/api/v1/matches",
+            headers=organizer_headers(client),
             json={
                 "match_id": match_id,
                 "game_server_id": config.server_id,
@@ -122,6 +127,7 @@ def test_review_continue_on_fake(fake_and_match: dict) -> None:
 
     invite = client.post(
         "/api/v1/invites",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "role": "judge"},
     )
     assert invite.status_code == 200, invite.text

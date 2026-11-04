@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.domain.identity.entities import InviteSession
+from app.infrastructure.env_bootstrap import env_strict
+from app.infrastructure.security.constant_time import secrets_equal
 
 DEFAULT_DEV_SECRET = "dev_session_secret_change_me"
 SESSION_TTL_DEFAULT = timedelta(hours=8)
@@ -18,7 +20,12 @@ _PREFIX = "stk1"
 
 
 def resolve_session_secret() -> str:
-    return os.environ.get("STK_SESSION_SECRET") or DEFAULT_DEV_SECRET
+    raw = (os.environ.get("STK_SESSION_SECRET") or "").strip()
+    if raw:
+        return raw
+    if not env_strict():
+        return DEFAULT_DEV_SECRET
+    return ""
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -60,7 +67,7 @@ def parse_session_token(
     _, body, sig = parts
     key = (secret or resolve_session_secret()).encode("utf-8")
     expected = _b64url_encode(hmac.new(key, body.encode("ascii"), hashlib.sha256).digest())
-    if not hmac.compare_digest(sig, expected):
+    if not secrets_equal(sig, expected):
         raise ValueError("invalid session signature")
     try:
         payload = json.loads(_b64url_decode(body))

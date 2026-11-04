@@ -7,26 +7,27 @@
     bannerLabel,
     fetchTurnCredentials,
     fetchWhepPlay,
+    hideWatchInviteInAddressBar,
     humanWatchError,
     mediaModeHint,
     mediaStatusLabel,
     redeemInvite,
+    saveWatchSession,
     sceneLabel,
     type MediaMode,
     type RedeemResult,
   } from './watchAuth';
-  import { connectWhepPlayer, type WhepStatus } from './whepClient';
-  import {
-    buildOverlayWsUrl,
-    parseOverlaySnapshot,
-    type OverlaySnapshot,
-  } from './snapshot';
+  import { connectWhepPlayer, credentialNeedsRefresh, type WhepStatus } from './whepClient';
+  import { bakedBuildId, startLiveReload, versionUrlFor, watchMayReload } from '@stk/live-page';
+  import { buildOverlayWsUrl, type OverlaySnapshot } from './snapshot';
 
   let {
     inviteToken,
+    savedSession = null,
     mediaMode = 'whep',
   }: {
     inviteToken: string;
+    savedSession?: import('./watchAuth').WatchSession | null;
     mediaMode?: MediaMode;
   } = $props();
 
@@ -72,13 +73,23 @@
       : mediaMode === 'fake'
         ? {
             title: 'Ждём тестовый эфир',
-            sub: 'Agent с тестовым каналом ещё не подключён. Это репетиция, не живой OBS.',
+            sub: 'Программа режиссёра с тестовым каналом ещё не подключена. Это репетиция, не живой OBS.',
           }
         : {
             title: 'Ожидание эфира',
             sub: 'Подключаемся…',
           },
   );
+
+  const commentatorHint = $derived.by(() => {
+    if (mediaError || mediaStatus === 'error') {
+      return 'Картинки нет. Нажмите «Повторить». Если не поможет — напишите организатору.';
+    }
+    if (liveOk && mediaMode === 'whep' && muted) {
+      return 'Картинка есть. Включите звук кнопкой или клавишей M.';
+    }
+    return '';
+  });
 
   function pokeChrome() {
     showChrome = true;
@@ -102,6 +113,7 @@
   }
 
   function toggleMute() {
+    if (mediaMode !== 'whep') return;
     muted = !muted;
     if (videoEl) {
       videoEl.muted = muted;
@@ -133,6 +145,17 @@
     return id.length > 12 ? id.slice(0, 8) + '…' : id;
   }
 
+  function holdLastFrame(video: HTMLVideoElement | null) {
+    if (!video || video.videoWidth === 0) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    video.poster = canvas.toDataURL('image/jpeg', 0.6);
+  }
+
   onMount(() => {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
@@ -155,8 +178,24 @@
 
     (async () => {
       try {
-        const redeemed = await redeemInvite(inviteToken);
+        const redeemed = inviteToken
+          ? await redeemInvite(inviteToken)
+          : savedSession
+            ? {
+                access_token: savedSession.accessToken,
+                match_id: savedSession.matchId,
+                role: savedSession.role,
+                caps: savedSession.caps,
+                expires_at: savedSession.expiresAt,
+              }
+            : null;
         if (cancelled) return;
+        if (!redeemed) {
+          bootError = 'Нет ссылки. Откройте ту, что прислал организатор.';
+          loading = false;
+          return;
+        }
+        if (inviteToken) hideWatchInviteInAddressBar();
         if (redeemed.role !== 'commentator') {
           bootError =
             'Эта ссылка не для комментатора. Попросите у организатора ссылку «смотреть».';
@@ -169,27 +208,51 @@
           return;
         }
         session = redeemed;
+        if (inviteToken) {
+          saveWatchSession({
+            accessToken: redeemed.access_token,
+            matchId: redeemed.match_id,
+            role: redeemed.role,
+            caps: redeemed.caps,
+            expiresAt: redeemed.expires_at,
+          });
+        }
         loading = false;
+        cleanups.push(
+          startLiveReload({
+            versionUrl: versionUrlFor(window.location.pathname),
+            baked: bakedBuildId(),
+            allowed: () =>
+              watchMayReload(
+                snapshot?.data.phase ?? null,
+                Boolean(snapshot?.data.paused),
+                mediaStatus === 'connecting' ||
+                  mediaStatus === 'error' ||
+                  mediaStatus === 'waiting_publisher',
+              ),
+          }),
+        );
 
         const ovl = connectOverlayWs(buildOverlayWsUrl(redeemed.match_id), {
-          onSnapshot: (raw) => {
-            try {
-              snapshot = parseOverlaySnapshot(raw);
-            } catch {
-              /* ignore bad frames */
-            }
+          onSnapshot: (snap) => {
+            snapshot = snap;
           },
           onStatus: () => {
             /* optional */
           },
         });
         cleanups.push(() => ovl.close());
+        if (cancelled) {
+          ovl.close();
+          return;
+        }
 
         if (mediaMode === 'mock') {
           mediaStatus = 'mock';
           const handle = createMockWatchStream();
           attachStream(handle.stream);
           cleanups.push(() => handle.stop());
+          if (cancelled) handle.stop();
           return;
         }
 
@@ -207,12 +270,21 @@
           if (cancelled) return;
           const player = connectWhepPlayer({
             credentials: creds,
+            refreshCredentials: async () => {
+              try {
+                return await fetchWhepPlay(redeemed.match_id, redeemed.access_token);
+              } catch {
+                return null;
+              }
+            },
+            onBeforeRetry: () => holdLastFrame(videoEl),
             onStatus: (s) => {
               mediaStatus = s;
               if (s === 'waiting_publisher' || s === 'connecting') waitingHint = true;
               if (s === 'live') {
                 waitingHint = false;
                 mediaError = null;
+                if (videoEl) videoEl.poster = '';
                 pokeChrome();
               }
             },
@@ -222,6 +294,7 @@
             },
           });
           cleanups.push(() => player.close());
+          if (cancelled) player.close();
           return;
         }
 
@@ -251,6 +324,7 @@
           },
         });
         cleanups.push(() => sub.close());
+        if (cancelled) sub.close();
       } catch (e) {
         if (cancelled) return;
         bootError = humanWatchError(e instanceof Error ? e.message : 'Не удалось войти');
@@ -299,7 +373,7 @@
       <div class="brand">
         <span class="mark sm">STK</span>
         <div>
-          <p class="eyebrow">Комментатор · низкая задержка</p>
+          <p class="eyebrow">Комментатор</p>
           {#if snapshot?.data.tournament_name}
             <p class="tour">{snapshot.data.tournament_name}</p>
           {:else}
@@ -326,7 +400,7 @@
             <span class="round-map">
               {#if snapshot.data.map}{snapshot.data.map}{/if}
               {#if snapshot.data.map && snapshot.data.round} · {/if}
-              {#if snapshot.data.round}р. {snapshot.data.round}{/if}
+              {#if snapshot.data.round}раунд {snapshot.data.round}{/if}
             </span>
           {/if}
         </div>
@@ -349,6 +423,10 @@
       </div>
     {/if}
 
+    {#if commentatorHint}
+      <p class="next-hint" role="status">{commentatorHint}</p>
+    {/if}
+
     <div class="stage" bind:this={stageEl}>
       <video bind:this={videoEl} class="video" autoplay playsinline muted={muted}></video>
 
@@ -367,10 +445,12 @@
       {/if}
 
       <div class="controls chrome" class:hidden={!showChrome}>
-        <button type="button" class="ctrl" onclick={toggleMute} title="Клавиша M">
-          {muted ? 'Включить звук' : 'Выключить звук'}
-          <kbd>M</kbd>
-        </button>
+        {#if mediaMode === 'whep'}
+          <button type="button" class="ctrl" onclick={toggleMute} title="Клавиша M">
+            {muted ? 'Включить звук' : 'Выключить звук'}
+            <kbd>M</kbd>
+          </button>
+        {/if}
         <button
           type="button"
           class="ctrl"
@@ -391,7 +471,7 @@
     {/if}
 
     <footer class="chrome foot" class:hidden={!showChrome && liveOk}>
-      <p>До 2 вкладок комментатора на матч · звук и полный экран — клавиши M / F</p>
+      <p>Смотреть можно с двух ссылок сразу. Звук — клавиша M, на весь экран — F.</p>
     </footer>
   </main>
 {/if}
@@ -653,6 +733,16 @@
   .mode-hint {
     font-size: 0.7rem;
     color: var(--faint);
+  }
+  .next-hint {
+    margin: 0;
+    padding: 0.55rem 1rem;
+    text-align: center;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    background: color-mix(in srgb, var(--accent) 14%, #0b1419);
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--ink);
   }
   .tech {
     display: flex;

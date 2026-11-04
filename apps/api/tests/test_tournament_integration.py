@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -112,6 +113,7 @@ def test_fake_match_create_unaffected(client: TestClient) -> None:
     match_id = f"m_t5_{uuid4().hex[:8]}"
     r = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": match_id,
             "game_server_id": "srv_t5",
@@ -139,6 +141,7 @@ def test_match_get_exposes_broadcast_delay_hint(client: TestClient) -> None:
     mid = f"m_delay_{uuid4().hex[:6]}"
     match = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={
             "match_id": mid,
             "tournament_id": tid,

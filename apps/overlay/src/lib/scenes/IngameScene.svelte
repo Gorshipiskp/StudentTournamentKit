@@ -2,11 +2,42 @@
   import type { OverlayData } from '../snapshot';
   import ScoreFlash from './ScoreFlash.svelte';
   import PlayerCardsStrip from './PlayerCardsStrip.svelte';
+  import SeriesChrome from './SeriesChrome.svelte';
 
   let { data }: { data: OverlayData } = $props();
 
+  const series = $derived(data.series ?? null);
+  const duelHud = $derived(series?.phase === 'duel' || series?.phase === 'deathmatch');
+  const scoreA = $derived(duelHud ? (series?.score.a ?? 0) : data.team_a.score);
+  const scoreB = $derived(duelHud ? (series?.score.b ?? 0) : data.team_b.score);
+  const roundLabel = $derived.by(() => {
+    if (!series) return `Раунд ${data.round}`;
+    if (series.phase === 'deathmatch') return 'Разогрев';
+    if (series.phase === 'duel') return `Дуэль ${series.duel} · ${series.rounds_played}/7`;
+    if (series.ot === 'ot1') return `Раунд ${data.round} · Доп 1`;
+    if (series.ot === 'ot2') return `Раунд ${data.round} · Доп 2`;
+    if (series.ot === 'decider') return `Раунд ${data.round} · Решающий`;
+    return `Раунд ${data.round}`;
+  });
+  const sideLine = $derived.by(() => {
+    if (series?.phase !== 'map' || !series.side) return '';
+    const who = series.side_team === 'a' ? 'Левые' : series.side_team === 'b' ? 'Правые' : '';
+    const side = series.side === 'ct' ? 'CT' : 'T';
+    return who ? `${who} на ${side}` : side;
+  });
+  const slots = $derived.by(() => {
+    if (series?.phase === 'duel' || series?.phase === 'deathmatch') return { a: '', b: '' };
+    if (series?.phase === 'map' && (series.side === 'ct' || series.side === 't')) {
+      const picked = series.side === 'ct' ? 'CT' : 'T';
+      const other = picked === 'CT' ? 'T' : 'CT';
+      if (series.side_team === 'b') return { a: other, b: picked };
+      if (series.side_team === 'a') return { a: picked, b: other };
+    }
+    return { a: 'CT', b: 'T' };
+  });
+
   const label = $derived(
-    `${data.team_a.name} ${data.team_a.score} : ${data.team_b.score} ${data.team_b.name}, раунд ${data.round}`,
+    `${data.team_a.name} ${scoreA} : ${scoreB} ${data.team_b.name}, ${roundLabel}`,
   );
 </script>
 
@@ -32,32 +63,34 @@
 
     <div class="row">
       <div class="side a">
-        <span class="slot">CT</span>
+        {#if slots.a}<span class="slot">{slots.a}</span>{/if}
         <div class="team">
           <span class="name">{data.team_a.name}</span>
           <span class="under" aria-hidden="true"></span>
         </div>
-        <span class="score"><ScoreFlash value={data.team_a.score} tone="a" /></span>
+        <span class="score"><ScoreFlash value={scoreA} tone="a" /></span>
       </div>
 
       <div class="mid">
         <span class="vs" aria-hidden="true">VS</span>
-        <span class="round">Раунд {data.round}</span>
-        {#if data.map}<span class="map">{data.map}</span>{/if}
+        <span class="round">{roundLabel}</span>
+        {#if !duelHud && data.map}<span class="map">{data.map}</span>{/if}
+        {#if sideLine}<span class="map">{sideLine}</span>{/if}
       </div>
 
       <div class="side b right">
-        <span class="score"><ScoreFlash value={data.team_b.score} tone="b" /></span>
+        <span class="score"><ScoreFlash value={scoreB} tone="b" /></span>
         <div class="team">
           <span class="name">{data.team_b.name}</span>
           <span class="under" aria-hidden="true"></span>
         </div>
-        <span class="slot">T</span>
+        {#if slots.b}<span class="slot">{slots.b}</span>{/if}
       </div>
     </div>
+    <SeriesChrome {data} mode="compact" />
   </div>
 
-  <PlayerCardsStrip cards={data.player_cards} phase={data.phase} />
+  <PlayerCardsStrip cards={data.player_cards} phase={data.phase} action={data.action} />
 </section>
 
 <style>

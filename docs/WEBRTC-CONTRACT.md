@@ -1,8 +1,8 @@
 # WebRTC / media contract (People Slice)
 
 > Dual-mode: **protocol 1** = Fake/CI P2P · **protocol 2** = live OBS WHIP → MediaMTX → WHEP.  
-> Frozen: **F1** video from director laptop · **F4** audio off · **F5** CI = Fake without MediaMTX · **F7** secrets not in git · **F9** path `stk/<matchId>`, ≤2 WHEP.  
-> ADR: **[ADR-037](DECISIONS.md#adr-037--комментаторы-live-obs-whip--mediamtx--whep)** (live) · ADR-022 (Fake only).
+> Frozen: **F1** video from director laptop · **F4** Fake audio off; live WHEP **может** нести звук CS · **F5** CI = Fake without MediaMTX · **F6** минута Twitch не на WHIP · **F7** secrets not in git · **F9** path `stk/<matchId>`, ≤2 WHEP.  
+> ADR: **[ADR-037](DECISIONS.md#adr-037--комментаторы-live-obs-whip--mediamtx--whep)** (live) · ADR-022 (Fake only) · ADR-024 (delay).
 
 ## Modes
 
@@ -41,7 +41,7 @@ Platform **only relays signaling** and issues TURN credentials. Media is P2P (vi
 - **version:** `protocol: 1` on every JSON message  
 - **Offer direction:** **publisher creates offer** after `signaling.peer_joined` (subscriber); subscriber answers  
 - **Max subscribers:** **2** per match (extra connects get close `4429`)  
-- **Audio:** not negotiated (video-only)
+- **Audio:** not negotiated (video-only). `/watch?media=fake` — без звука (F4).
 - **UI:** `/watch?token=<invite>` (or `/watch/<invite>`); `?mock=1` = local canvas without Agent
 - **Agent:** `--fake-webrtc` = looping VP8 test pattern (Pion). Signaling reconnect independent of OBS Agent WS (A12).
 
@@ -153,8 +153,10 @@ Rules:
 - Bearer compatible with MediaMTX auth via Platform `POST /api/v1/internal/mediamtx-auth` (`authMethod: http` in mediamtx.yml). Token format HMAC `mtx.<payload>.<sig>` (`MEDIAMTX_AUTH_SECRET`).
 - Default TTL short (**5–15 min**, env `MEDIAMTX_CREDENTIAL_TTL_SECONDS`); refresh from panel.
 - **≤2** concurrent WHEP **holders** (invite) per match (in-memory on API; 3rd distinct invite → **429**). Same invite refresh/reconnect **replaces** its lease.
-- No publisher on path → `/watch` shows clear status (not eternal Pion waiting_offer) — P4.
+- **Audio:** subscriber negotiates recvonly audio. If OBS published a mix-minus track (CS, **без** микрофонов комментаторов), `/watch` plays it. No audio track → video only, page does not crash.
+- No publisher on path → `/watch` shows clear status (not eternal Pion waiting_offer).
 - Never log bearer values (F7).
+- Twitch-minute Stream Delay is **not** on WHIP (F6 / ADR-024). Remote ~5 s base is an OBS fader, not this API.
 
 ### Media pipeline (live)
 
@@ -165,6 +167,7 @@ Platform API ──bearer URLs──► OBS + /watch
 ```
 
 - Twitch RTMP may use OBS Stream Delay; **WHIP has no delay** (ADR-009 / ADR-024 / F6).
+- Mix-minus: на энкодер WHIP не клади микрофоны комментаторов (иначе эхо в их наушниках). Операционка OBS, не код платформы.
 - Compose: `docker compose --profile whip` · config `infra/mediamtx/` · env `MEDIAMTX_PUBLIC_URL`, `MEDIAMTX_API_URL`, `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS`.
 - ICE/NAT: `webrtcAdditionalHosts` + optional coturn in MediaMTX (`webrtcICEServers2`).
 
@@ -179,7 +182,8 @@ Virtual Cam → FFmpeg → VP8 → Pion + protocol 1 signaling. Flags `--live-we
 - LiveKit Cloud / paid SFU-SaaS  
 - Removing Fake/Pion in this wave  
 - Commentator → director media (upstream)  
-- Audio tracks in WebRTC (Voicemeeter / Discord outside platform)  
+- Микрофоны комментаторов **в** платформу (mix-minus — в OBS на выходе WHIP)  
+- Voicemeeter / Discord как источник CS  
 - Recording / DVR on MediaMTX  
 - Twitch ingest via WHIP  
 - FFmpeg Stream Delay for Twitch (stays OBS Stream Delay)

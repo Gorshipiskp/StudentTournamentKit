@@ -1,11 +1,12 @@
 /** Client helpers to build overlay FX payloads (mirrors API live_fx kinds). */
 
-import type { OverlayData, OverlayFx, OverlayPlayerCards, OverlaySnapshot } from './snapshot';
+import type { OverlayAction, OverlayData, OverlayFx, OverlayPlayerCards, OverlaySnapshot } from './snapshot';
 
 export type LabFxKind =
   | 'round_win'
   | 'bomb_planted'
   | 'bomb_defusing'
+  | 'bomb_defuse_abort'
   | 'bomb_defused'
   | 'bomb_exploded';
 
@@ -66,7 +67,17 @@ export function buildLabFx(
         kind: 'bomb_defusing',
         label: 'Дефьюз',
         has_kit: opts.has_kit ?? true,
-        ttl_ms: 8_000,
+        timer_sec: opts.has_kit === false ? 10 : 5,
+        plant_timer_sec: opts.timer_sec ?? 32,
+        ttl_ms: (opts.has_kit === false ? 10 : 5) * 1000 + 1500,
+      };
+    case 'bomb_defuse_abort':
+      return {
+        ...base,
+        kind: 'bomb_defuse_abort',
+        label: 'Бомба заложена',
+        timer_sec: opts.timer_sec ?? 28,
+        ttl_ms: 45_000,
       };
     case 'bomb_defused':
       return {
@@ -99,6 +110,7 @@ export function emptyLabSnapshot(matchId = 'lab'): OverlaySnapshot {
     watermark: { text: 'STP', visible: true },
     tournament_name: 'Overlay Lab',
     fx: null,
+    action: null,
   };
   return {
     protocol: 1,
@@ -118,7 +130,7 @@ const MOCK_A = [
 ] as const;
 
 const MOCK_B = [
-  { nickname: 'Ash', weapon: 'ak47', money: 4750, nades: ['he', 'flash', 'smoke'] },
+  { nickname: 'Ash', weapon: 'glock', money: 4750, nades: ['he', 'smoke'] },
   { nickname: 'Rex', weapon: 'ak47', money: 2100, nades: ['molotov', 'flash'] },
   { nickname: 'Volt', weapon: 'awp', money: 5200, nades: ['smoke'] },
   { nickname: 'Jade', weapon: 'glock', money: 650, nades: ['flash'] },
@@ -126,6 +138,73 @@ const MOCK_B = [
 ] as const;
 
 /** Lab mock: 5 CT + 5 T. Empty roster is a missing/empty `player_cards`, not this helper. */
+export const MOCK_AK47_PRICE = 2700;
+
+/** Lab: first T (Ash) buys AK-47. Cards must already be on screen so money/gun animate. */
+export function applyMockAk47Buy(cards: OverlayPlayerCards): OverlayPlayerCards {
+  const teamB = cards.team_b.map((c, i) =>
+    i === 0
+      ? {
+          ...c,
+          money: Math.max(0, c.money - MOCK_AK47_PRICE),
+          weapon: 'ak47',
+          nades: c.nades.includes('flash') ? c.nades : [...c.nades, 'flash'],
+        }
+      : c,
+  );
+  return { ...cards, mode: 'always', team_b: teamB };
+}
+
+export function buildLabAction(
+  kind: 'kill' | 'ace',
+  opts: {
+    attacker?: string;
+    victim?: string;
+    weapon?: string;
+    headshot?: boolean;
+    attacker_steam_id?: string;
+    victim_steam_id?: string;
+    side?: 'team_a' | 'team_b';
+  } = {},
+): OverlayAction {
+  const attacker = opts.attacker ?? 'Frost';
+  const victim = opts.victim ?? 'Ash';
+  const ace = kind === 'ace';
+  return {
+    kind: ace ? 'ace' : 'kill',
+    at: new Date().toISOString(),
+    seq: nextLabSeq(),
+    ttl_ms: ace ? 4200 : 2400,
+    label: ace ? 'Эйс' : `${attacker} — ${victim}`,
+    headshot: Boolean(opts.headshot),
+    weapon: opts.weapon ?? 'ak47',
+    attacker_name: attacker,
+    attacker_steam_id: opts.attacker_steam_id ?? '76561198000000001',
+    attacker_side: opts.side ?? 'team_a',
+    victim_name: victim,
+    victim_steam_id: opts.victim_steam_id ?? '76561198000000010',
+    victim_side: 'team_b',
+    side: opts.side ?? 'team_a',
+    kills_in_round: ace ? 5 : 1,
+  };
+}
+
+/** Lab: Ash takes 66 damage. Cards must already be on screen. */
+export function applyMockHit(cards: OverlayPlayerCards): OverlayPlayerCards {
+  const teamB = cards.team_b.map((c, i) =>
+    i === 0 ? { ...c, hp: Math.max(1, c.hp - 66), alive: true } : c,
+  );
+  return { ...cards, mode: 'always', team_b: teamB };
+}
+
+/** Lab: Frost kills Ash. */
+export function applyMockKill(cards: OverlayPlayerCards): OverlayPlayerCards {
+  const teamB = cards.team_b.map((c, i) =>
+    i === 0 ? { ...c, hp: 0, alive: false, nades: [] } : c,
+  );
+  return { ...cards, mode: 'always', team_b: teamB };
+}
+
 export function mockPlayerCards(): OverlayPlayerCards {
   return {
     mode: 'always',
@@ -158,13 +237,25 @@ export function mockPlayerCards(): OverlayPlayerCards {
   };
 }
 
+let labAccessToken: string | null = null;
+
+export function setLabAccessToken(token: string | null): void {
+  labAccessToken = token && token.trim() ? token.trim() : null;
+}
+
+export function labAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (labAccessToken) headers.Authorization = `Bearer ${labAccessToken}`;
+  return headers;
+}
+
 export async function postOverlayFx(
   matchId: string,
   body: Record<string, string | number | boolean | null>,
 ): Promise<OverlaySnapshot> {
   const res = await fetch(`/api/v1/matches/${encodeURIComponent(matchId)}/overlay/fx`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: labAuthHeaders(),
     body: JSON.stringify(body),
   });
   if (!res.ok) {
@@ -182,7 +273,7 @@ export async function postOverlayOverride(
     `/api/v1/matches/${encodeURIComponent(matchId)}/overlay/override`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: labAuthHeaders(),
       body: JSON.stringify(body),
     },
   );
@@ -201,7 +292,7 @@ export async function patchOverlayScene(
     `/api/v1/matches/${encodeURIComponent(matchId)}/production`,
     {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: labAuthHeaders(),
       body: JSON.stringify({ desired_scene }),
     },
   );
@@ -209,4 +300,14 @@ export async function patchOverlayScene(
     const text = await res.text();
     throw new Error(text || `HTTP ${res.status}`);
   }
+}
+
+/** Drop invite/organizer secrets from overlay-lab query; keep ?match=. */
+export function stripLabSecretSearch(search: string): string {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  q.delete('token');
+  q.delete('invite');
+  q.delete('access');
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }

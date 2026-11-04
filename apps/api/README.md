@@ -44,7 +44,9 @@ pytest -q
 Foundation probe (создаёт draft + outbox):
 
 ```powershell
-curl -X POST http://127.0.0.1:8000/internal/foundation/probe -H "X-Request-ID: demo"
+curl -X POST http://127.0.0.1:8000/internal/foundation/probe `
+  -H "Authorization: Bearer <organizer access_token>" `
+  -H "X-Request-ID: demo"
 ```
 
 Целевой runtime: Python 3.12 (Docker). Локально допустим 3.11+.

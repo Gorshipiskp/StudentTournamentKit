@@ -89,12 +89,15 @@ out/
 data/demos/
 !data/demos/README.md
 data/demos/_ephemeral/
+apps/api/data/demos/
+*.dem
 *.log
 logs/
 
 # --- Fake CS2 / local tools ---
 tools/fake-cs2/.venv/
 tools/fake-cs2/*.jsonl
+tools/fake-cs2/data/demos/
 
 # --- CS2 local install (if symlinked/copied into repo) ---
 /cs2_dedicated_server/

@@ -53,6 +53,29 @@ def test_apply_overlay_fx_round_win_with_mvp() -> None:
     assert fx["mvp_reason"] == "Лучший в раунде"
 
 
+def test_apply_overlay_fx_kill_keeps_bomb() -> None:
+    uow = InMemoryUnitOfWork()
+    tid = create_tournament_draft(uow, name="Lab")["tournament_id"]
+    match = create_match(uow, tournament_id=tid, match_id="m_fx_kill")
+    apply_overlay_fx(uow, match_id=match.id, kind="bomb_planted", site=1)
+    msg = apply_overlay_fx(
+        uow,
+        match_id=match.id,
+        kind="kill",
+        attacker_name="Frost",
+        victim_name="Ash",
+        weapon="ak47",
+        headshot=True,
+        side="team_a",
+    )
+    assert msg["data"]["fx"]["kind"] == "bomb_planted"
+    action = msg["data"]["action"]
+    assert action["kind"] == "kill"
+    assert action["attacker_name"] == "Frost"
+    assert action["victim_name"] == "Ash"
+    assert action["headshot"] is True
+
+
 def test_apply_overlay_fx_unknown_kind() -> None:
     uow = InMemoryUnitOfWork()
     tid = create_tournament_draft(uow, name="Lab")["tournament_id"]

@@ -20,15 +20,36 @@ ALLOWED_SCENES = frozenset(
 ALLOWED_STREAMS = frozenset({"off", "on"})
 
 
-def desired_message(session: ProductionSession) -> dict[str, Any]:
+def clamp_overlay_delay_seconds(value: Any) -> float:
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if n != n or n < 0:
+        return 0.0
+    return min(n, 8.0)
+
+
+def desired_fields(
+    session: ProductionSession, *, overlay_delay_seconds: float = 0.0
+) -> dict[str, Any]:
+    return {
+        "scene": session.desired_scene,
+        "stream": session.desired_stream,
+        "overlay_delay_seconds": clamp_overlay_delay_seconds(overlay_delay_seconds),
+    }
+
+
+def desired_message(
+    session: ProductionSession, *, overlay_delay_seconds: float = 0.0
+) -> dict[str, Any]:
     return {
         "protocol": PROTOCOL_VERSION,
         "type": TYPE_PRODUCTION_DESIRED,
         "match_id": session.match_id,
-        "desired": {
-            "scene": session.desired_scene,
-            "stream": session.desired_stream,
-        },
+        "desired": desired_fields(
+            session, overlay_delay_seconds=overlay_delay_seconds
+        ),
     }
 
 

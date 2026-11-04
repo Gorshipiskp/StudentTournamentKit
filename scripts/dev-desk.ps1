@@ -7,7 +7,6 @@ $ErrorActionPreference = "Stop"
 
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $DeskDir = Join-Path $Root "apps\dev-desk"
-$VenvPython = Join-Path $Root "apps\api\.venv\Scripts\python.exe"
 $ApiScript = Join-Path $PSScriptRoot "dev-desk-api.ps1"
 
 if (-not (Test-Path $DeskDir)) { throw "missing apps/dev-desk" }

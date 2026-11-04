@@ -3,18 +3,18 @@
     createStaffLinks,
     fetchWhipPublish,
     getMatchHealth,
-    getMatchJoinList,
-    addMatchJoinExtra,
-    applyMatchJoinList,
     getMatchPublic,
+    postServer,
+    postServerCancel,
     startMatch,
     startMatchLive,
     syncMatchScoreboard,
     type JoinListItem,
-    type JoinListServer,
     type StaffLinks,
     type WhipPublishCredentials,
   } from './api';
+  import SeriesCard from './SeriesCard.svelte';
+  import ServerDoor from './ServerDoor.svelte';
   import { humanApiError, toastErr, toastOk } from './toast';
 
   let { matchId }: { matchId: string } = $props();
@@ -32,8 +32,8 @@
   let roundNo = $state('0');
   let joinItems = $state<JoinListItem[]>([]);
   let joinError = $state<string | null>(null);
-  let joinServer = $state<JoinListServer | null>(null);
-  let extraSteam = $state('');
+  let doorReload = $state(0);
+  let cancelArmed = $state(false);
 
   $effect(() => {
     void refreshStatus(matchId);
@@ -50,8 +50,10 @@
 
   function statusLabel(s: string): string {
     if (s === 'live') return 'Идёт';
-    if (s === 'pending' || s === 'created') return 'Ожидает';
+    if (s === 'pending' || s === 'created' || s === 'ready') return 'Ожидает';
     if (s === 'completed' || s === 'finished') return 'Завершён';
+    if (s === 'forfeited') return 'Тех. поражение';
+    if (s === 'cancelled') return 'Отменён';
     return s;
   }
 
@@ -65,78 +67,7 @@
     } catch {
       status = '?';
     }
-    void refreshJoinList(id);
-  }
-
-  async function refreshJoinList(id: string) {
-    try {
-      const data = await getMatchJoinList(id);
-      joinItems = data.items;
-      joinServer = data.server ?? null;
-      joinError = null;
-    } catch {
-      joinItems = [];
-      joinServer = {
-        kind: 'error',
-        text: 'Сервер не отвечает',
-        count: null,
-        error: 'Список не загрузился',
-      };
-      joinError = 'Список не загрузился';
-    }
-  }
-
-  async function onAddExtra() {
-    const raw = extraSteam.trim();
-    if (!raw) {
-      toastErr('Вставьте SteamID или ссылку на профиль');
-      return;
-    }
-    busy = true;
-    try {
-      const data = await addMatchJoinExtra(matchId, raw);
-      joinItems = data.items;
-      joinServer = data.server ?? joinServer;
-      joinError = null;
-      extraSteam = '';
-      toastOk('Спек добавлен в список');
-    } catch (e) {
-      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function onApplyJoinList() {
-    busy = true;
-    try {
-      const res = await applyMatchJoinList(matchId);
-      if (res.server) joinServer = res.server;
-      if (res.ack_status === 'confirmed') {
-        toastOk(res.server?.text || `На сервере ${res.count} человек`);
-      } else if (res.ack_status === 'accepted') {
-        toastOk('Отправлено, сервер ещё не подтвердил');
-      } else {
-        joinServer = res.server ?? {
-          kind: 'error',
-          text: 'Сервер не отвечает',
-          count: res.count,
-          error: res.error,
-        };
-        toastErr(res.error || 'Сервер не отвечает');
-      }
-    } catch (e) {
-      const msg = humanApiError(e instanceof Error ? e.message : String(e));
-      joinServer = {
-        kind: 'error',
-        text: 'Сервер не отвечает',
-        count: null,
-        error: msg,
-      };
-      toastErr(msg);
-    } finally {
-      busy = false;
-    }
+    doorReload += 1;
   }
 
   async function pollWhip(id: string) {
@@ -162,6 +93,48 @@
       if (!silent) toastOk('Ссылки готовы');
     } catch (e) {
       toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  async function onCancel() {
+    if (busy) return;
+    if (!cancelArmed) {
+      cancelArmed = true;
+      return;
+    }
+    busy = true;
+    try {
+      const data = await postServerCancel(matchId);
+      toastOk(data.duplicate ? 'Матч уже отменён' : 'Матч отменён. Победителя нет.');
+      cancelArmed = false;
+      if (data.match?.status) status = data.match.status;
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onServer(action: 'pause' | 'resume' | 'break' | 'return') {
+    if (busy) return;
+    busy = true;
+    try {
+      const data = await postServer(matchId, action);
+      if (!data.confirmed) {
+        toastErr('Сервер не ответил');
+        return;
+      }
+      if (action === 'break') {
+        toastOk(data.scene_live ? 'Перерыв. Игра стоит.' : 'Игра стоит. Картинка в OBS не сменилась.');
+      } else if (action === 'return') {
+        toastOk(data.scene_live ? 'Игра идёт.' : 'Пауза снята. Картинка в OBS не сменилась.');
+      } else {
+        toastOk(action === 'pause' ? 'Игра на паузе' : 'Пауза снята');
+      }
+    } catch (e) {
+      toastErr(humanApiError(e instanceof Error ? e.message : String(e)));
+    } finally {
+      busy = false;
     }
   }
 
@@ -285,107 +258,222 @@
       toastErr('Не удалось скопировать — выделите текст вручную');
     }
   }
+
+  const nextHint = $derived.by(() => {
+    if (status === 'completed' || status === 'finished' || status === 'forfeited' || status === 'cancelled') {
+      return 'Матч уже закончен. Ссылки и OBS можно не трогать.';
+    }
+    if (status === 'live') {
+      if (whipReady === false) {
+        return 'Дальше: подключите OBS — комментаторы ещё без картинки.';
+      }
+      if (!links) {
+        return 'Дальше: раздайте ссылки режиссёру, судье и комментатору.';
+      }
+      if (whipReady === true) {
+        return 'Эфир идёт. Откройте пульт, чтобы менять сцены.';
+      }
+      return 'Эфир запущен. Раздайте ссылки и при необходимости подключите OBS.';
+    }
+    if (!joinItems.some((p) => p.allowed) && !joinError) {
+      return 'Сначала у кого-то должен быть Steam ID — иначе сервер никого не пустит.';
+    }
+    return 'Когда состав готов — репетиция (без CS2) или живой матч на локальном сервере.';
+  });
 </script>
 
 <div class="ops surface">
   <div class="ops-head">
-    <h3 class="display">Запуск</h3>
+    <h3 class="display">Этот матч</h3>
     <span class="badge {statusBadge(status)}">{statusLabel(status)}</span>
-    <code class="mid" title="Match ID">{matchId}</code>
+    <code class="mid" title="Номер матча">{matchId}</code>
     <button
       type="button"
       class="btn btn-ghost refresh"
       disabled={busy}
       onclick={() => void copy('mid', matchId)}
     >
-      {copied === 'mid' ? 'Скопировано' : 'Копировать ID'}
+      {copied === 'mid' ? 'Скопировано' : 'Копировать номер'}
     </button>
+    <a class="btn btn-ghost" href={`/director/${encodeURIComponent(matchId)}`}>Открыть пульт</a>
     <button type="button" class="btn btn-ghost refresh" disabled={busy} onclick={() => refreshStatus(matchId)}
       >Обновить</button
     >
   </div>
 
-  <div class="row">
-    <button type="button" class="btn btn-primary" disabled={busy} onclick={onStartFake}>
-      {busy ? 'Запускаем…' : 'Репетиция'}
-    </button>
-    <button type="button" class="btn btn-ghost" disabled={busy} onclick={onStartLive}>
-      Локальный сервер
-    </button>
-    <button type="button" class="btn btn-ghost" disabled={busy} onclick={onLinks}>
-      {links ? 'Обновить ссылки' : 'Ссылки'}
-    </button>
-    <button type="button" class="btn btn-ghost" disabled={busy} onclick={onWhip}>
-      {whip ? 'Обновить OBS' : 'Данные для OBS'}
-    </button>
-    <a class="btn btn-ghost" href={`/director/${encodeURIComponent(matchId)}`}>Режиссёр</a>
-  </div>
+  <p class="next-hint" role="status">{nextHint}</p>
 
-  <div class="join-list">
-    <h4 class="display">Кто может зайти</h4>
-    <p class="hint muted">
-      На сервер пускаем только игроков с Steam ID. Без Steam в матч не войдут.
-    </p>
+  <section class="step" aria-labelledby="step-join">
+    <h4 class="step-h display" id="step-join">
+      <span class="step-n">1</span>
+      Кого пускаем на сервер
+    </h4>
     {#if !joinError && !joinItems.some((p) => p.allowed)}
       <p class="join-warn">
-        Никого с Steam ID нет — если запустить матч, сервер никого не пустит.
+        Никого с Steam ID нет — если запустить матч, пустой список на сервер не уйдёт.
       </p>
     {/if}
-    {#if joinError}
-      <p class="hint muted">{joinError}</p>
-    {:else if joinItems.length === 0}
-      <p class="hint muted">Состав на слоте сетки ещё пуст.</p>
-    {:else}
-      <ul class="join-rows">
-        {#each joinItems as p (p.player_id)}
-          <li>
-            <span class="nick">{p.nickname}</span>
-            {#if p.team_name}
-              <span class="muted team">{p.team_name}</span>
-            {/if}
-            {#if p.allowed}
-              <span class="badge badge-live">пустят</span>
-            {:else}
-              <span class="badge deny">{p.reason || 'нет Steam — не пустим'}</span>
-            {/if}
-          </li>
-        {/each}
+    <ServerDoor
+      {matchId}
+      reload={doorReload}
+      onlist={(people) => {
+        joinItems = people;
+        joinError = null;
+      }}
+    />
+  </section>
+
+  <section class="step" aria-labelledby="step-start">
+    <h4 class="step-h display" id="step-start">
+      <span class="step-n">2</span>
+      Запустить
+    </h4>
+    <div class="launch-grid">
+      <div class="launch-item">
+        <button type="button" class="btn btn-primary" disabled={busy} onclick={onStartFake}>
+          {busy ? 'Запускаем…' : 'Репетиция'}
+        </button>
+        <span class="btn-cap">Без CS2 — проверка эфира и ссылок</span>
+      </div>
+      <div class="launch-item">
+        <button type="button" class="btn btn-ghost" disabled={busy} onclick={onStartLive}>
+          Живой матч
+        </button>
+        <span class="btn-cap">Локальный dedicated, игроки заходят в CS2</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" aria-labelledby="step-links">
+    <h4 class="step-h display" id="step-links">
+      <span class="step-n">3</span>
+      Ссылки команде эфира
+    </h4>
+    <p class="hint muted">
+      Секрет на экране не показываем (скриншоты). Скопируйте и отправьте человеку в мессенджер.
+    </p>
+    <button type="button" class="btn btn-ghost" disabled={busy} onclick={onLinks}>
+      {links ? 'Обновить ссылки' : 'Показать ссылки'}
+    </button>
+    {#if links}
+      <ul class="links">
+        <li>
+          <span>Режиссёр — пульт сцен</span>
+          <button type="button" class="btn btn-ghost" onclick={() => copy('dir', links!.director_url)}>
+            {copied === 'dir' ? 'Скопировано' : 'Скопировать'}
+          </button>
+        </li>
+        <li>
+          <span>Судья — пауза и решение</span>
+          <button type="button" class="btn btn-ghost" onclick={() => copy('judge', links!.judge.url)}>
+            {copied === 'judge' ? 'Скопировано' : 'Скопировать'}
+          </button>
+        </li>
+        <li>
+          <span>Комментатор — смотреть эфир</span>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            onclick={() => copy('watch', links!.commentator.url)}
+          >
+            {copied === 'watch' ? 'Скопировано' : 'Скопировать'}
+          </button>
+        </li>
       </ul>
     {/if}
-    <div class="score-row">
-      <label class="field extra-field">
-        Добавить спека / админа
-        <input
-          bind:value={extraSteam}
-          placeholder="SteamID64 или ссылка /profiles/…"
-        />
-      </label>
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={onAddExtra}>
-        Добавить
-      </button>
-      <button type="button" class="btn btn-primary" disabled={busy} onclick={onApplyJoinList}>
-        Обновить на сервере
-      </button>
-    </div>
+  </section>
+
+  <section class="step" aria-labelledby="step-obs">
+    <h4 class="step-h display" id="step-obs">
+      <span class="step-n">4</span>
+      Картинка комментаторам
+    </h4>
     <p
-      class="join-status"
-      class:ok={joinServer?.kind === 'ok'}
-      class:sent={joinServer?.kind === 'sent'}
-      class:bad={joinServer?.kind === 'error'}
+      class="whip-status"
+      class:ok={whipReady === true}
+      class:bad={whipReady === false}
       role="status"
     >
-      {joinServer?.text ?? 'На сервер ещё не отправляли'}
-      {#if joinServer?.kind === 'error' && joinServer.error}
-        <span class="muted"> {joinServer.error}</span>
+      {#if whipReady === true}
+        Эфир с OBS доходит до сервера — комментаторы должны видеть картинку.
+      {:else if whipReady === false}
+        OBS ещё не шлёт картинку. Нажмите «Подключить OBS», вставьте сервер и токен, затем «Начать
+        трансляцию».
+      {:else}
+        Проверяем, доходит ли картинка с OBS…
       {/if}
     </p>
-  </div>
+    {#if liveNote}
+      <p class="note">{liveNote}</p>
+    {/if}
+    <button type="button" class="btn btn-ghost" disabled={busy} onclick={onWhip}>
+      {whip ? 'Обновить данные OBS' : 'Подключить OBS'}
+    </button>
+    {#if whip}
+      <div class="whip">
+        <ol class="steps muted">
+          <li>OBS → Настройки → Трансляция → сервис <strong>WHIP</strong> (не Twitch и не «Свой»).</li>
+          <li>
+            Поле <strong>Сервер</strong> = строка ниже целиком (должна заканчиваться на
+            <code>/whip</code>).
+          </li>
+          <li>
+            Поле <strong>Токен предъявителя</strong> — скопируйте токен <em>без</em> слова Bearer.
+          </li>
+          <li>«Применить» → «Начать трансляцию». Статус выше должен стать зелёным.</li>
+        </ol>
+        <p class="hint muted">
+          Токен ~{Math.round(whip.ttl / 60)} мин. Если OBS пишет ошибку — обновите данные и вставьте
+          заново. Нужен OBS Studio 30+.
+        </p>
+        <ul class="links">
+          <li>
+            <span>Сервер</span>
+            <code>{whip.whip_url}</code>
+            <button type="button" class="btn btn-ghost" onclick={() => copy('whip-url', whip!.whip_url)}>
+              {copied === 'whip-url' ? 'Скопировано' : 'Скопировать'}
+            </button>
+          </li>
+          <li>
+            <span>Токен</span>
+            <button type="button" class="btn btn-ghost" onclick={() => copy('whip-tok', whip!.bearer)}>
+              {copied === 'whip-tok' ? 'Скопировано' : 'Скопировать токен'}
+            </button>
+          </li>
+        </ul>
+        {#if whipDetail && whipReady === false}
+          <p class="hint muted">Сервер: {whipDetail}</p>
+        {/if}
+      </div>
+    {/if}
+  </section>
 
-  <div class="score-sync">
-    <h4 class="display">Табло на эфире</h4>
+  <section class="step" aria-label="Сервер">
+    <h4 class="step-h display">Сервер</h4>
     <p class="hint muted">
-      Платформа помнит старый счёт, пока события с CS2 не пришли или не «залипли». Кнопка «С
-      сервера» запрашивает актуальный снимок у игрового сервера и сразу обновляет эфир.
+      Пауза останавливает игру. Перерыв ещё просит картинку «перерыв». Если OBS молчит, игра всё равно стоит.
+    </p>
+    <div class="launch-grid">
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('pause')}>Пауза</button>
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('resume')}>Снять паузу</button>
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('break')}>Перерыв</button>
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('return')}>Вернуть игру</button>
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={onCancel}>
+        {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
+      </button>
+    </div>
+  </section>
+
+  <SeriesCard {matchId} />
+
+  <section class="step" aria-labelledby="step-score">
+    <h4 class="step-h display" id="step-score">
+      <span class="step-n">5</span>
+      Табло на эфире
+    </h4>
+    <p class="hint muted">
+      Если счёт на оверлее отстал — «С сервера» запросит актуальный снимок. «Записать вручную» —
+      если сервер молчит.
     </p>
     <div class="score-row">
       <button
@@ -412,112 +500,7 @@
         Записать вручную
       </button>
     </div>
-  </div>
-
-  <p
-    class="whip-status"
-    class:ok={whipReady === true}
-    class:bad={whipReady === false}
-    role="status"
-  >
-    {#if whipReady === true}
-      Эфир с OBS доходит до сервера — комментаторы должны видеть картинку.
-    {:else if whipReady === false}
-      OBS ещё не шлёт картинку на этот матч. Скопируйте данные ниже и в OBS нажмите «Начать
-      трансляцию» (сервис WHIP).
-    {:else}
-      Статус эфира OBS: проверяем…
-    {/if}
-  </p>
-
-  {#if liveNote}
-    <p class="note">{liveNote}</p>
-  {/if}
-
-  {#if whip}
-    <div class="whip">
-      <h4 class="display">OBS — картинка комментаторам</h4>
-      <ol class="steps muted">
-        <li>Настройки → Трансляция → сервис <strong>WHIP</strong> (не Twitch и не «Свой»).</li>
-        <li>
-          Поле <strong>Сервер</strong> = строка ниже целиком (должна заканчиваться на
-          <code>/whip</code>).
-        </li>
-        <li>
-          Поле <strong>Токен предъявителя</strong> = токен ниже <em>без</em> слова Bearer.
-        </li>
-        <li>«Применить» → «Начать трансляцию». Статус выше должен стать зелёным.</li>
-      </ol>
-      <p class="hint muted">
-        Токен ~{Math.round(whip.ttl / 60)} мин. Если OBS пишет ошибку — «Обновить OBS» и вставьте
-        заново. Нужен OBS Studio 30+.
-      </p>
-      <ul class="links">
-        <li>
-          <span>Сервер</span>
-          <code>{whip.whip_url}</code>
-          <button type="button" class="btn btn-ghost" onclick={() => copy('whip-url', whip!.whip_url)}>
-            {copied === 'whip-url' ? 'Скопировано' : 'Скопировать'}
-          </button>
-        </li>
-        <li>
-          <span>Токен</span>
-          <code class="token">{whip.bearer}</code>
-          <button type="button" class="btn btn-ghost" onclick={() => copy('whip-tok', whip!.bearer)}>
-            {copied === 'whip-tok' ? 'Скопировано' : 'Скопировать'}
-          </button>
-        </li>
-      </ul>
-      {#if whipDetail && whipReady === false}
-        <p class="hint muted">Сервер: {whipDetail}</p>
-      {/if}
-    </div>
-  {/if}
-
-  {#if links}
-    <ul class="links">
-      <li>
-        <span>Режиссёр</span>
-        <code>{links.director_url}</code>
-        <button type="button" class="btn btn-ghost" onclick={() => copy('dir', links!.director_url)}>
-          {copied === 'dir' ? 'Скопировано' : 'Скопировать'}
-        </button>
-      </li>
-      <li>
-        <span>Судья</span>
-        <code>{links.judge.url}</code>
-        <button type="button" class="btn btn-ghost" onclick={() => copy('judge', links!.judge.url)}>
-          {copied === 'judge' ? 'Скопировано' : 'Скопировать'}
-        </button>
-      </li>
-      <li>
-        <span>Комментатор</span>
-        <code>{links.commentator.url}</code>
-        <button
-          type="button"
-          class="btn btn-ghost"
-          onclick={() => copy('watch', links!.commentator.url)}
-        >
-          {copied === 'watch' ? 'Скопировано' : 'Скопировать'}
-        </button>
-      </li>
-    </ul>
-    <details class="more">
-      <summary class="muted">Что выбрать</summary>
-      <p class="hint muted">
-        Репетиция — без CS2. Локальный сервер — живой матч. «Данные для OBS» — сервер и токен WHIP
-        для картинки на /watch.
-      </p>
-    </details>
-  {:else}
-    <details class="more">
-      <summary class="muted">Что выбрать</summary>
-      <p class="hint muted">
-        Репетиция — без CS2. Для эфира комментаторам: «Данные для OBS» → вставить в OBS (WHIP) →
-        начать трансляцию.
-      </p>
-    </details>
-  {/if}
+  </section>
 </div>
 
 <style>
@@ -531,6 +514,50 @@
     align-items: center;
     gap: 0.55rem;
     margin-bottom: 0.75rem;
+  }
+  .next-hint {
+    margin: 0 0 0.15rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    font-size: 0.9rem;
+    line-height: 1.4;
+  }
+  .step {
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border);
+  }
+  .step-h {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 0 0 0.4rem;
+    font-size: 0.98rem;
+  }
+  .step-n {
+    font-weight: 800;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .launch-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem 1.25rem;
+    margin-top: 0.35rem;
+  }
+  .launch-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    align-items: flex-start;
+  }
+  .btn-cap {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.3;
+    max-width: 16rem;
   }
   h3 {
     margin: 0;
@@ -566,66 +593,11 @@
     padding-top: 0.75rem;
     border-top: 1px solid var(--border);
   }
-  .join-list {
-    margin-top: 0.85rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border);
-  }
-  .join-rows {
-    list-style: none;
-    margin: 0.45rem 0 0;
-    padding: 0;
-  }
-  .join-rows li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 0.65rem;
-    align-items: center;
-    padding: 0.4rem 0;
-    border-top: 1px solid var(--border);
-    font-size: 0.9rem;
-  }
-  .join-rows li:first-child {
-    border-top: none;
-  }
-  .join-rows .nick {
-    font-weight: 600;
-  }
-  .join-rows .team {
-    font-size: 0.85rem;
-  }
-  .join-rows .deny {
-    color: var(--danger);
-    background: var(--danger-muted, color-mix(in srgb, var(--danger) 12%, transparent));
-    border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
-  }
   .join-warn {
     margin: 0.4rem 0 0;
     font-size: 0.88rem;
     line-height: 1.4;
     color: var(--danger);
-  }
-  .join-status {
-    margin: 0.55rem 0 0;
-    font-size: 0.88rem;
-    line-height: 1.4;
-  }
-  .join-status.ok {
-    color: var(--ok);
-  }
-  .join-status.sent {
-    color: var(--text);
-  }
-  .join-status.bad {
-    color: var(--danger);
-  }
-  .join-list .extra-field {
-    min-width: 16rem;
-    flex: 1 1 16rem;
-  }
-  .join-list .extra-field input {
-    width: 100%;
-    min-width: 16rem;
   }
   .score-row {
     display: flex;
@@ -708,7 +680,8 @@
     border-top: none;
   }
   .links span {
-    min-width: 6.5rem;
+    min-width: 9rem;
+    flex: 1 1 12rem;
     color: var(--muted);
     font-weight: 600;
   }

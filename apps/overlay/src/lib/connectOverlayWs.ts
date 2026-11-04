@@ -17,6 +17,7 @@ export function connectOverlayWs(
   let closedByUser = false;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let gen = 0;
 
   const clearTimer = () => {
     if (timer !== null) {
@@ -34,21 +35,37 @@ export function connectOverlayWs(
   };
 
   const open = () => {
+    if (closedByUser) return;
+    const myGen = ++gen;
     handlers.onStatus('connecting');
+    const prev = socket;
+    socket = null;
+    if (prev) {
+      try {
+        prev.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    let ws: WebSocket;
     try {
-      socket = new WebSocket(url);
+      ws = new WebSocket(url);
     } catch {
+      if (myGen !== gen || closedByUser) return;
       handlers.onStatus('error');
       scheduleReconnect();
       return;
     }
+    socket = ws;
 
-    socket.addEventListener('open', () => {
+    ws.addEventListener('open', () => {
+      if (myGen !== gen || closedByUser) return;
       attempt = 0;
       handlers.onStatus('open');
     });
 
-    socket.addEventListener('message', (ev) => {
+    ws.addEventListener('message', (ev) => {
+      if (myGen !== gen || closedByUser) return;
       try {
         const raw = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
         const snap = parseOverlaySnapshot(raw);
@@ -58,12 +75,14 @@ export function connectOverlayWs(
       }
     });
 
-    socket.addEventListener('close', () => {
+    ws.addEventListener('close', () => {
+      if (myGen !== gen || closedByUser) return;
       handlers.onStatus('closed');
       scheduleReconnect();
     });
 
-    socket.addEventListener('error', () => {
+    ws.addEventListener('error', () => {
+      if (myGen !== gen || closedByUser) return;
       handlers.onStatus('error');
     });
   };
@@ -73,8 +92,13 @@ export function connectOverlayWs(
   return {
     close: () => {
       closedByUser = true;
+      gen += 1;
       clearTimer();
-      socket?.close();
+      try {
+        socket?.close();
+      } catch {
+        /* ignore */
+      }
       socket = null;
     },
   };

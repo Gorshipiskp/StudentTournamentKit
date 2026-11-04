@@ -12,7 +12,7 @@ docker compose --env-file .env -f infra/platform/docker-compose.yml --profile wh
 ```
 
 TURN env: `TURN_HOST`, `TURN_PORT`, `TURN_SECRET`, `TURN_TTL_SECONDS`, `TURN_REALM` (см. `.env.example`).  
-MediaMTX env: `MEDIAMTX_PUBLIC_URL`, `MEDIAMTX_API_URL`, `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` — [infra/mediamtx/README.md](../mediamtx/README.md).  
+MediaMTX env: `MEDIAMTX_PUBLIC_URL`, `MEDIAMTX_API_URL`, `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS`, `MEDIAMTX_SRT_PORT`, passphrase SRT — [infra/mediamtx/README.md](../mediamtx/README.md).  
 API: `POST /api/v1/matches/{id}/turn-credentials` · signaling: `/ws/signaling/{id}` — [docs/WEBRTC-CONTRACT.md](../../docs/WEBRTC-CONTRACT.md).
 
 ## Рабочая MySQL (owner, 2026-08-11)
@@ -67,12 +67,13 @@ curl http://127.0.0.1:8000/ready
 
 | Сервис | Внутри сети | Хост |
 |--------|-------------|------|
-| nginx | 80 | **8080** (`NGINX_HTTP_PORT`) |
-| api (uvicorn) | 8000 | **8000** (`API_PUBLISH_PORT`) |
-| mysql (локальный compose) | 3306 | **3307** (`MYSQL_PUBLISH_PORT`; 3306 часто занят на хосте) |
+| nginx | 80 | **8080** на все интерфейсы (`NGINX_HTTP_PORT`) — оверлей для OBS |
+| api (uvicorn) | 8000 | **127.0.0.1:8000** (`API_PUBLISH_BIND` + `API_PUBLISH_PORT`) |
+| mysql (локальный compose) | 3306 | **127.0.0.1:3307** (`MYSQL_PUBLISH_BIND` + `MYSQL_PUBLISH_PORT`) |
 | mediamtx WHIP/WHEP (profile `whip`) | 8889 | **8889** (`MEDIAMTX_WEBRTC_PORT`) |
 | mediamtx ICE UDP | 8189 | **8189** (`MEDIAMTX_ICE_UDP_PORT`) |
-| mediamtx API | 9997 | **9997** (`MEDIAMTX_API_PORT`) |
+| mediamtx SRT (картинка CS, `cs2/`) | 8890/udp | **8890/udp** (`MEDIAMTX_SRT_PORT`) |
+| mediamtx API / RTSP | 9997 / 8554 | только **127.0.0.1** (`MEDIAMTX_API_BIND` / `MEDIAMTX_RTSP_BIND`) |
 
 ## Быстрый старт
 
@@ -125,6 +126,24 @@ docker compose --env-file .env -f infra/platform/docker-compose.yml config
 - `/` → static stub (`nginx/html/`), позже — сборки overlay/dashboard
 
 При старте контейнера **api** выполняется `alembic upgrade head` (к той БД, что видит контейнер).
+
+## Боевой Compose (VPS-A)
+
+Дев-файл **не удалять**. В бою к нему добавляют overlay — **без** контейнера MySQL, MediaMTX не за `--profile whip`.
+
+**F10:** в бою `MYSQL_HOST` — хост Timeweb из `.env`, не имя сервиса `mysql`. Если всё же `MYSQL_HOST=mysql`, контейнер API **не стартует**.
+
+```powershell
+docker compose --env-file .env -f infra/platform/docker-compose.yml -f infra/platform/docker-compose.broadcast.yml up -d
+```
+
+Проверка файла без подъёма (так делает `verify.ps1`):
+
+```powershell
+docker compose --env-file .env.example -f infra/platform/docker-compose.yml -f infra/platform/docker-compose.broadcast.yml config --quiet
+```
+
+Дев как раньше: `.\scripts\dev-remote.ps1` или один `docker-compose.yml` (с mysql). Coturn в бой не входит.
 
 ## Секреты
 

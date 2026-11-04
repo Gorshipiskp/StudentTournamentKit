@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 # tools/fake-cs2 on path
 _FAKE_ROOT = Path(__file__).resolve().parents[3] / "tools" / "fake-cs2"
@@ -26,6 +27,9 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_USER", "stk")
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
+    os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -85,8 +89,10 @@ def fake_server():
 
 def test_pause_resume_forfeit_via_api_and_fake(client: TestClient, fake_server: dict) -> None:
     match_id = fake_server["match_id"]
+    auth = organizer_headers(client)
     created = client.post(
         "/api/v1/matches",
+        headers=auth,
         json={
             "match_id": match_id,
             "game_server_id": fake_server["server_id"],
@@ -99,6 +105,7 @@ def test_pause_resume_forfeit_via_api_and_fake(client: TestClient, fake_server: 
 
     pause = client.post(
         f"/api/v1/matches/{match_id}/commands/pause",
+        headers=auth,
         json={"command_id": f"itest-pause-{uuid4().hex[:8]}", "reason": "tech"},
     )
     assert pause.status_code == 200, pause.text
@@ -114,6 +121,7 @@ def test_pause_resume_forfeit_via_api_and_fake(client: TestClient, fake_server: 
     # Idempotent replay
     pause2 = client.post(
         f"/api/v1/matches/{match_id}/commands/pause",
+        headers=auth,
         json={"command_id": cmd_id},
     )
     assert pause2.status_code == 200
@@ -125,6 +133,7 @@ def test_pause_resume_forfeit_via_api_and_fake(client: TestClient, fake_server: 
 
     resume = client.post(
         f"/api/v1/matches/{match_id}/commands/resume",
+        headers=auth,
         json={"command_id": f"itest-resume-{uuid4().hex[:8]}"},
     )
     assert resume.status_code == 200
@@ -134,6 +143,7 @@ def test_pause_resume_forfeit_via_api_and_fake(client: TestClient, fake_server: 
 
     ff = client.post(
         f"/api/v1/matches/{match_id}/commands/forfeit",
+        headers=auth,
         json={
             "command_id": f"itest-ff-{uuid4().hex[:8]}",
             "losing_team": "team_b",

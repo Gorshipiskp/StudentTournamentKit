@@ -16,6 +16,7 @@ from app.domain.match.entities import (
     ApplyResult,
     Match,
 )
+from app.domain.match.series import blocks_map_score, count_server_round
 
 _KNOWN_TYPES = frozenset(
     {
@@ -29,8 +30,10 @@ _KNOWN_TYPES = frozenset(
         "heartbeat",
         "bomb_planted",
         "bomb_defuse_start",
+        "bomb_defuse_abort",
         "bomb_defused",
         "bomb_exploded",
+        "player_death",
     }
 )
 
@@ -89,8 +92,30 @@ def apply_game_event(
     score_changed = False
     transitions: list[str] = []
     had_gap = match.last_sequence > 0 and sequence > match.last_sequence + 1
+    duel_wrote = False
+    duel_pause = False
+    duel_spec = False
 
-    if event_type == "match_loaded":
+    if blocks_map_score(match.series) and event_type in {
+        "match_loaded",
+        "round_start",
+        "round_end",
+        "score_changed",
+        "match_completed",
+    }:
+        if event_type == "round_end" and isinstance(match.series, dict):
+            effect = count_server_round(
+                match.series,
+                sequence=sequence,
+                phase=payload.get("phase") if isinstance(payload.get("phase"), str) else None,
+                winner=payload.get("winner") if isinstance(payload.get("winner"), str) else None,
+                ct_steams=_ct_steams(payload),
+                tech_paused=bool(match.actual_paused),
+            )
+            duel_wrote = effect.wrote
+            duel_pause = effect.pause
+            duel_spec = effect.spec_pair
+    elif event_type == "match_loaded":
         map_name = payload.get("map")
         if isinstance(map_name, str) and map_name:
             match.map_name = map_name
@@ -147,10 +172,12 @@ def apply_game_event(
     elif event_type in {
         "bomb_planted",
         "bomb_defuse_start",
+        "bomb_defuse_abort",
         "bomb_defused",
         "bomb_exploded",
+        "player_death",
     }:
-        # Overlay FX only — score/phase unchanged (round_end still authoritative).
+        # Overlay chrome only — score/phase unchanged (round_end still authoritative).
         pass
 
     status_changed = previous_status != match.status
@@ -173,7 +200,25 @@ def apply_game_event(
         score_changed=score_changed,
         previous_status=previous_status,
         transitions=tuple(dict.fromkeys(transitions)),
+        duel_wrote=duel_wrote,
+        duel_pause=duel_pause,
+        duel_spec=duel_spec,
     )
+
+
+def _ct_steams(payload: dict[str, Any]) -> list[str]:
+    players = payload.get("players")
+    if not isinstance(players, list):
+        return []
+    found: list[str] = []
+    for row in players:
+        if not isinstance(row, dict) or row.get("side") != "team_a":
+            continue
+        steam = row.get("steam_id")
+        steam_s = str(steam).strip() if steam is not None else ""
+        if len(steam_s) == 17 and steam_s.isdigit():
+            found.append(steam_s)
+    return found
 
 
 def _apply_score(match: Match, payload: dict[str, Any]) -> bool:

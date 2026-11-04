@@ -171,6 +171,28 @@ def test_end_round_includes_mvp_after_load_match() -> None:
     assert end["mvp"]["reason"]
 
 
+def test_workshop_load_remembers_the_number_and_keeps_the_label() -> None:
+    state = MatchState(match_id="m_shop", server_id="s_shop")
+    record = state.apply_command(
+        command_id="shop",
+        command_type="LoadMatch",
+        payload={"map": "aim_redline", "workshop_id": "3070293282"},
+    )
+    loaded = record.result or {}
+    assert loaded["map"] == "aim_redline"
+    assert loaded["workshop_id"] == "3070293282"
+    assert state.snapshot()["map"] == "aim_redline"
+    assert state.snapshot()["workshop_id"] == "3070293282"
+    assert state.paused is False
+    held = state.apply_command(
+        command_id="shop-hold",
+        command_type="LoadMatch",
+        payload={"map": "aim_redline", "workshop_id": "3070293282", "hold": True},
+    )
+    assert (held.result or {})["map"] == "aim_redline"
+    assert state.paused is True
+
+
 def test_end_round_without_roster_omits_mvp() -> None:
     state = MatchState(match_id="m_no_mvp", server_id="s_no")
     state.apply_command(

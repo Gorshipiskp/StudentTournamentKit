@@ -1,22 +1,40 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
+    hideInviteInAddressBar,
     humanApiError,
+    loadJudgeSession,
     redeemInvite,
     resolveInviteToken,
+    saveJudgeSession,
     type JudgeSession,
   } from './lib/api';
   import JudgePage from './lib/JudgePage.svelte';
+  import { bakedBuildId, liveActionBusy, pageMayReload, startLiveReload, textFieldFocused, versionUrlFor } from '@stk/live-page';
 
   let session = $state<JudgeSession | null>(null);
   let bootError = $state<string | null>(null);
   let loading = $state(true);
 
+  $effect(() => {
+    return startLiveReload({
+      versionUrl: versionUrlFor(window.location.pathname),
+      baked: bakedBuildId(),
+      allowed: () => pageMayReload(textFieldFocused(), liveActionBusy()),
+    });
+  });
+
   onMount(() => {
-    const token = resolveInviteToken(window.location.search);
+    const token = resolveInviteToken(window.location.search, window.location.hash);
     if (!token) {
+      const saved = loadJudgeSession();
+      if (saved && saved.role === 'judge' && saved.caps.includes('judge.review')) {
+        session = saved;
+        loading = false;
+        return;
+      }
       bootError =
-        'Нет ссылки-приглашения. Откройте URL, который прислал организатор (с параметром ?token=…).';
+        'Нет ссылки. Откройте ту, что прислал организатор.';
       loading = false;
       return;
     }
@@ -26,6 +44,7 @@
       try {
         const redeemed = await redeemInvite(token);
         if (cancelled) return;
+        hideInviteInAddressBar();
         if (redeemed.role !== 'judge') {
           bootError = 'Эта ссылка не для судьи. Попросите у организатора ссылку судьи.';
           loading = false;
@@ -41,7 +60,9 @@
           matchId: redeemed.match_id,
           role: redeemed.role,
           caps: redeemed.caps,
+          expiresAt: redeemed.expires_at,
         };
+        saveJudgeSession(session);
         loading = false;
       } catch (e) {
         if (cancelled) return;
@@ -71,8 +92,8 @@
     <h1 class="display">Доступ закрыт</h1>
     <p class="muted">{bootError}</p>
     <p class="tip muted">
-      Не пересылайте ссылку зрителям. Если протухла — попросите организатора выдать новую из
-      «Ссылки для команды».
+      Не пересылайте ссылку зрителям. Если устарела — попросите организатора выдать новую из
+      ссылок команде эфира.
     </p>
   </main>
 {:else if session}

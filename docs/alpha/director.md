@@ -7,7 +7,7 @@
 
 ## Что открыть
 
-1. Ссылку режиссёра от организатора → `/director/{матч}` (обычно порт `5174`).
+1. Ссылку режиссёра от организатора → `/director/{матч}?token=…` (обычно порт `5174`). Без приглашения сцены не переключатся (вход в админку в том же браузере тоже подходит).
 2. **Agent** на той же машине (или рядом), привязанный к этому матчу.
 
 ### Alpha на Fake (основной путь)
@@ -19,7 +19,7 @@ go run ./cmd/agent --fake-obs
 # или: .\stk-director-agent.exe --fake-obs --match <MATCH_ID>
 ```
 
-Живой OBS не обязателен для приёмки Fake. Когда понадобится реальный OBS — имена шести сцен и WebSocket: [templates/README.md](../../apps/director-agent/templates/README.md) §1–2.
+Живой OBS не обязателен для приёмки Fake. Когда понадобится реальный OBS — шесть имён сцен, два источника CS на `ingame`, WebSocket: [templates/README.md](../../apps/director-agent/templates/README.md).
 
 ---
 
@@ -34,7 +34,19 @@ go run ./cmd/agent --fake-obs
 | Проблемы | Список только «сломанных» частей эфира |
 | Дополнительно | Табло, чек-лист задержки Twitch, короткий журнал — свёрнуто по умолчанию |
 
-Контракты: [BROADCAST-HEALTH.md](../BROADCAST-HEALTH.md) · [BROADCAST-DELAY.md](../BROADCAST-DELAY.md).
+Контракты: [BROADCAST-HEALTH.md](../BROADCAST-HEALTH.md) · [BROADCAST-DELAY.md](../BROADCAST-DELAY.md).  
+Выездной эфир (другой город, ноутбук комментаторов, два VPS): [TOURNAMENT-BROADCAST.md](../TOURNAMENT-BROADCAST.md).
+
+### Глаз на `ingame` (один ПК vs выезд)
+
+Панель всегда шлёт сцену **`ingame`**. В OBS на этой сцене два источника: **CS2 local** (захват окна) и **CS2 remote** (SRT `cs2/…`). Включи глаз у одного, выключи у другого. Сцену `ingame-remote` не заводить — Agent её не найдёт.
+
+| Режим | Глаз вкл | Задержка `/watch` | Соцсети |
+|-------|----------|-------------------|---------|
+| Один ПК | `CS2 local` | 0–1 с | минута Stream Delay |
+| Выезд | `CS2 remote` | база ~5 с | база + минута |
+
+Минуту и базу панель **не** выставляет.
 
 ---
 
@@ -46,11 +58,11 @@ go run ./cmd/agent --fake-obs
 - [ ] Смена сцены доходит до overlay (`/overlay/{матч}`)
 - [ ] Картинка overlay: студенческий «campus» вид (бирюза/янтарь или брендинг), watermark на месте
 - [ ] На сцене «Игра» табло сверху не мешает центру кадра; счёт обновляется заметно
-- [ ] В закупке внизу карточки состава (Авто); в раунде полоска прячется, пока не «Всегда»
+- [ ] В закупке карточки состава слева и справа (Авто); в раунде прячутся, пока не «Всегда»
 - [ ] После раунда победа стороны на месте; MVP рядом, не вместо неё
 - [ ] Чек-лист задержки просмотрен (на live Twitch — Stream Delay ~90–120 с в OBS → Дополнительно)
 
-На live Twitch Agent **не** включает задержку сам — только ты в OBS ([templates §3](../../apps/director-agent/templates/README.md)).
+На live Twitch Agent **не** включает задержку сам — только ты в OBS ([templates §6](../../apps/director-agent/templates/README.md)).
 
 ---
 
@@ -63,7 +75,7 @@ go run ./cmd/agent --fake-obs
 3. Возьми WHIP URL + bearer: `POST /api/v1/matches/{id}/whip-publish` (логин организатора).
 4. OBS → Settings → Stream → Service **WHIP** → Server = `whip_url`, Bearer = token → **Start Streaming**.  
    Twitch — **отдельный** выход (Stream Delay только на Twitch).
-5. Ссылка комментатора `/watch?token=…` (по умолчанию WHEP). Репетиция Fake: `?media=fake` + Agent `--fake-webrtc`.
+5. Ссылка комментатора `/watch?token=…` (по умолчанию WHEP). В OBS на WHIP — **mix-minus**: звук CS, без микрофонов комментаторов. Кнопка «Включить звук» на `/watch`. Репетиция Fake: `?media=fake` + Agent `--fake-webrtc` — **без** звука.
 
 Подробности: [Agent README §4d](../../apps/director-agent/README.md) · [WEBRTC-CONTRACT](../WEBRTC-CONTRACT.md) · трек [ALPHA-LIVE-TRACKS](../ALPHA-LIVE-TRACKS.md) (`live_whip`) · smoke [TZ011-OWNER-SMOKE](../../workers/developer/notes/TZ011-OWNER-SMOKE.md).
 
@@ -71,6 +83,7 @@ go run ./cmd/agent --fake-obs
 |---------|-------------|
 | «Режиссёр ещё не начал эфир (WHIP)» | Start Streaming в OBS; проверь MediaMTX / path `stk/<matchId>` |
 | 401/403 на WHIP | Обнови bearer из `whip-publish` |
+| Нет звука на `/watch` (live) | В OBS на WHIP есть аудио CS? Mix-minus без миков кастеров. Нажми «Включить звук». Fake `?media=fake` звука не даёт. |
 | Нужен старый VC-путь | Legacy `--live-webrtc` (deprecated) — только отладка |
 
 ---

@@ -11,13 +11,17 @@ from app.domain.match.entities import (
     Match,
 )
 from app.domain.match.live_players import apply_live_players
+from app.domain.match.series import blocks_map_score
 
 
 def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]:
     """Repair platform view from authoritative game snapshot. Returns changed fields."""
     changed: list[str] = []
+    hold = blocks_map_score(match.series)
 
     score = snapshot.get("score")
+    if hold:
+        score = None
     if isinstance(score, dict):
         a, b = score.get("team_a"), score.get("team_b")
         if isinstance(a, int) and isinstance(b, int):
@@ -33,12 +37,12 @@ def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]
                 match.score_team_b = b
                 changed.append("score")
 
-    phase = snapshot.get("phase")
+    phase = None if hold else snapshot.get("phase")
     if isinstance(phase, str) and phase and phase != match.phase:
         match.phase = phase
         changed.append("phase")
 
-    round_no = snapshot.get("round")
+    round_no = None if hold else snapshot.get("round")
     if phase == "warmup":
         if match.round_number != 0:
             match.round_number = 0
@@ -47,7 +51,7 @@ def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]
         match.round_number = round_no
         changed.append("round")
 
-    map_name = snapshot.get("map")
+    map_name = None if hold else snapshot.get("map")
     if isinstance(map_name, str) and map_name and map_name != match.map_name:
         match.map_name = map_name
         changed.append("map")
@@ -63,7 +67,7 @@ def apply_snapshot_to_match(match: Match, snapshot: dict[str, Any]) -> list[str]
         match.last_sequence = last_seq
         changed.append("last_sequence")
 
-    completed = snapshot.get("completed")
+    completed = None if hold else snapshot.get("completed")
     if completed is True and match.status not in {MATCH_COMPLETED, MATCH_FORFEITED}:
         match.status = MATCH_COMPLETED
         match.phase = "ended"

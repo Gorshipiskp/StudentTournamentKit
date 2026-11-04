@@ -14,6 +14,8 @@ ACTION_DIRECTOR_SCENE_CHANGE = "director.scene_change"
 ACTION_DIRECTOR_SCORE_OVERRIDE = "director.score_override"
 ACTION_ORGANIZER_MATCH_START = "organizer.match_start"
 ACTION_ORGANIZER_SCORE_SYNC = "organizer.score_sync"
+ACTION_SERIES = "series.action"
+ACTION_MATCH_CANCELLED = "match.cancelled"
 ACTION_SYSTEM_ROUND_END = "system.round_end"
 
 ACTOR_ORGANIZER = "organizer"

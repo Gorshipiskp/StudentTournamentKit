@@ -103,12 +103,22 @@ func (c *Client) Connect(ctx context.Context) error {
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.conn == nil {
-		return nil
+	c.dropConnLocked()
+	return nil
+}
+
+func (c *Client) dropConnLocked() {
+	if c.conn != nil {
+		_ = c.conn.Close()
+		c.conn = nil
 	}
-	err := c.conn.Close()
-	c.conn = nil
-	return err
+	for id, ch := range c.wait {
+		select {
+		case ch <- rpcResult{ok: false, errMsg: "disconnected"}:
+		default:
+		}
+		delete(c.wait, id)
+	}
 }
 
 func (c *Client) Status() string {
@@ -141,16 +151,52 @@ func (c *Client) SetCurrentProgramScene(ctx context.Context, scene string) error
 	return err
 }
 
+func (c *Client) SetCurrentSceneTransition(ctx context.Context, name string) error {
+	_, err := c.request(ctx, "SetCurrentSceneTransition", map[string]any{
+		"transitionName": name,
+	})
+	return err
+}
+
+func (c *Client) SetCurrentSceneTransitionDuration(ctx context.Context, durationMs int) error {
+	_, err := c.request(ctx, "SetCurrentSceneTransitionDuration", map[string]any{
+		"transitionDuration": durationMs,
+	})
+	return err
+}
+
+func (c *Client) StudioModeEnabled(ctx context.Context) (bool, error) {
+	raw, err := c.request(ctx, "GetStudioModeEnabled", nil)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		StudioModeEnabled bool `json:"studioModeEnabled"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return false, err
+	}
+	return out.StudioModeEnabled, nil
+}
+
+func (c *Client) SetCurrentPreviewScene(ctx context.Context, scene string) error {
+	_, err := c.request(ctx, "SetCurrentPreviewScene", map[string]any{
+		"sceneName": scene,
+	})
+	return err
+}
+
+func (c *Client) TriggerStudioModeTransition(ctx context.Context) error {
+	_, err := c.request(ctx, "TriggerStudioModeTransition", nil)
+	return err
+}
+
 func (c *Client) request(ctx context.Context, reqType string, data map[string]any) (json.RawMessage, error) {
 	id := fmt.Sprintf("stk-%d", c.req.Add(1))
 	ch := make(chan rpcResult, 1)
 	c.mu.Lock()
 	c.wait[id] = ch
-	conn := c.conn
 	c.mu.Unlock()
-	if conn == nil {
-		return nil, fmt.Errorf("obs not connected")
-	}
 	defer func() {
 		c.mu.Lock()
 		delete(c.wait, id)
@@ -166,25 +212,38 @@ func (c *Client) request(ctx context.Context, reqType string, data map[string]an
 		},
 	}
 	c.mu.Lock()
-	err := c.conn.WriteJSON(payload)
+	conn := c.conn
+	if conn == nil {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("obs not connected")
+	}
+	err := conn.WriteJSON(payload)
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	case <-waitCtx.Done():
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("obs %s: timeout", reqType)
 	case res := <-ch:
 		if !res.ok {
 			return nil, fmt.Errorf("obs %s: %s", reqType, res.errMsg)
 		}
 		return res.data, nil
-	case <-time.After(10 * time.Second):
-		return nil, fmt.Errorf("obs %s: timeout", reqType)
 	}
 }
 
 func (c *Client) readLoop() {
+	defer func() {
+		c.mu.Lock()
+		c.dropConnLocked()
+		c.mu.Unlock()
+	}()
 	for {
 		c.mu.Lock()
 		conn := c.conn
@@ -219,10 +278,13 @@ func (c *Client) readLoop() {
 		if ch == nil {
 			continue
 		}
-		ch <- rpcResult{
+		select {
+		case ch <- rpcResult{
 			ok:     resp.RequestStatus.Result,
 			errMsg: resp.RequestStatus.Comment,
 			data:   resp.ResponseData,
+		}:
+		default:
 		}
 	}
 }

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+from app.domain.match.series import extra_side_names
 from app.domain.match.review import (
     REVIEW_NONE,
     REVIEW_PAUSE_PENDING,
@@ -23,6 +24,14 @@ MATCH_MAP_END = "map_end"
 MATCH_COMPLETED = "completed"
 MATCH_CANCELLED = "cancelled"
 MATCH_FORFEITED = "forfeited"
+
+# Матч, который должен быть на стенде (не черновик и не финал).
+MATCH_ACTIVE_STATUSES = (
+    MATCH_SERVER_ASSIGNED,
+    MATCH_WARMUP,
+    MATCH_KNIFE,
+    MATCH_LIVE,
+)
 
 
 @dataclass
@@ -47,9 +56,18 @@ class Match:
     game_endpoint_url: str | None = None
     # Extra SteamID64 (spec/admin); survives bracket rebuild while this match row exists (F4).
     allowlist_extra: list[dict[str, str]] | None = None
+    # Two team ids the director confirmed. Empty means the bracket pair is the door.
+    door_teams: list[str] | None = None
+    # Duel number the director picked, and the two player ids while the door is narrow.
+    door_duel: int | None = None
+    door_pair: list[str] | None = None
+    # Steam IDs crossed off this match. They stay on the team and on the staff list.
+    kicked_steam_ids: list[str] | None = None
     allowlist_status: dict[str, Any] | None = None
     # Last CS2/Fake pawn list (overlay cards). Empty = no strip.
     live_players: list[dict[str, Any]] | None = None
+    # Duel series. Empty means an ordinary match: server rounds write the map score.
+    series: dict[str, Any] | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         split_brain = self.desired_paused != self.actual_paused
@@ -60,7 +78,7 @@ class Match:
             banner = "pause_pending"
         elif self.review_status == REVIEW_PAUSED:
             banner = "tech_pause"
-        return {
+        payload = {
             "id": self.id,
             "tournament_id": self.tournament_id,
             "status": self.status,
@@ -80,6 +98,12 @@ class Match:
             "split_brain": split_brain,
             "judge_banner": banner,
         }
+        if self.series:
+            payload["series"] = self.series
+            extras = extra_side_names(self.series, self.live_players)
+            if extras:
+                payload["extra_names"] = extras
+        return payload
 
 
 @dataclass(frozen=True)
@@ -90,3 +114,6 @@ class ApplyResult:
     score_changed: bool = False
     previous_status: str | None = None
     transitions: tuple[str, ...] = field(default_factory=tuple)
+    duel_wrote: bool = False
+    duel_pause: bool = False
+    duel_spec: bool = False

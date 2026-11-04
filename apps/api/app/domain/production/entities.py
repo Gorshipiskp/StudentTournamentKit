@@ -48,6 +48,7 @@ class ProductionSession:
             "desired": {
                 "scene": self.desired_scene,
                 "stream": self.desired_stream,
+                "overlay_delay_seconds": 0.0,
             },
             "actual": {
                 "scene": self.actual_scene,

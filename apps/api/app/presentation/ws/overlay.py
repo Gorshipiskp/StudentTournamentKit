@@ -10,6 +10,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.application.commands.rebuild_overlay import get_overlay_message
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from app.infrastructure.realtime.overlay_hub import overlay_hub
+from app.infrastructure.realtime.ws_wait import cancel_pending_tasks
 
 logger = logging.getLogger("stk.ws.overlay")
 
@@ -21,10 +22,12 @@ async def ws_overlay(websocket: WebSocket, match_id: str) -> None:
     with SqlAlchemyUnitOfWork() as uow:
         message = get_overlay_message(uow, match_id)
         if message is None:
+            logger.warning("overlay_ws_rejected match_id=%s reason=match_not_found", match_id)
             await websocket.close(code=4404)
             return
         uow.commit()
 
+    logger.info("overlay_ws_connected match_id=%s", match_id)
     queue = await overlay_hub.connect(match_id, websocket)
     try:
         await websocket.send_json(message)
@@ -37,8 +40,7 @@ async def ws_overlay(websocket: WebSocket, match_id: str) -> None:
                     {get_task, recv_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                for task in pending:
-                    task.cancel()
+                await cancel_pending_tasks(pending)
                 if get_task in done:
                     payload = get_task.result()
                     await websocket.send_json(payload)

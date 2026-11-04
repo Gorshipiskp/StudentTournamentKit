@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from server.actions import launch_live_cs2
 from server.env_load import load_root_dotenv
-from server.platform import platform_base, platform_request
+from server.platform import organizer_bearer_from_env, platform_base, platform_request
 from server.processes import describe, get_spec, list_processes, resolved_specs, start_process, stop_process
 from server.registry import get_match_id, set_match_id
 
@@ -142,7 +142,13 @@ def api_create_match(body: CreateMatchBody) -> dict[str, Any]:
         payload["match_id"] = body.match_id.strip()
     if body.map_name and body.map_name.strip():
         payload["map_name"] = body.map_name.strip()
-    code, resp = platform_request("POST", "/api/v1/matches", body=payload)
+    bearer = organizer_bearer_from_env()
+    if not bearer:
+        raise HTTPException(
+            status_code=401,
+            detail="нужен STK_ORGANIZER_PASSWORD в .env — создание матча только для организатора",
+        )
+    code, resp = platform_request("POST", "/api/v1/matches", body=payload, bearer=bearer)
     if code >= 400:
         detail = resp.get("detail") if isinstance(resp, dict) else str(resp)
         raise HTTPException(status_code=502 if code >= 500 else code, detail=str(detail))

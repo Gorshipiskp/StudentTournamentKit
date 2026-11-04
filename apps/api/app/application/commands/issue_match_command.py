@@ -15,9 +15,11 @@ from app.domain.match.game_command import (
     CMD_REQUESTED,
     CMD_SENT,
     TYPE_FORFEIT,
+    TYPE_LOAD,
     TYPE_PAUSE,
     TYPE_RESUME,
     TYPE_SNAPSHOT,
+    TYPE_SPEC,
     GameCommand,
 )
 from app.infrastructure.adapters.cs2.command_client import (
@@ -25,8 +27,9 @@ from app.infrastructure.adapters.cs2.command_client import (
     GameCommandTransport,
     HttpGameCommandTransport,
 )
+from app.infrastructure.adapters.cs2.hmac_util import resolve_webhook_secret
 
-_ALLOWED = {TYPE_PAUSE, TYPE_RESUME, TYPE_FORFEIT, TYPE_SNAPSHOT}
+_ALLOWED = {TYPE_PAUSE, TYPE_RESUME, TYPE_FORFEIT, TYPE_SNAPSHOT, TYPE_LOAD, TYPE_SPEC}
 
 
 def issue_match_command(
@@ -39,6 +42,7 @@ def issue_match_command(
     correlation_id: str | None = None,
     transport: GameCommandTransport | None = None,
     commit: bool = True,
+    retry_failed: bool = False,
 ) -> dict[str, Any]:
     """Create/send game command. Idempotent on command_id.
 
@@ -51,7 +55,7 @@ def issue_match_command(
     cid = command_id or str(uuid4())
 
     existing = uow.game_commands.get(cid)
-    if existing is not None:
+    if existing is not None and not (retry_failed and existing.status == CMD_FAILED):
         match = uow.matches.get(match_id)
         return _response(
             existing,
@@ -70,16 +74,25 @@ def issue_match_command(
     elif command_type == TYPE_RESUME:
         match.desired_paused = False
 
-    cmd = GameCommand(
-        command_id=cid,
-        match_id=match_id,
-        command_type=command_type,
-        status=CMD_REQUESTED,
-        payload=payload,
-        correlation_id=correlation_id,
-        created_at=datetime.now(UTC),
-    )
-    uow.game_commands.add(cmd)
+    if existing is not None:
+        cmd = existing
+        cmd.status = CMD_REQUESTED
+        cmd.ack_status = None
+        cmd.ack_error = None
+        cmd.ack_result = None
+        cmd.payload = payload
+        cmd.correlation_id = correlation_id
+    else:
+        cmd = GameCommand(
+            command_id=cid,
+            match_id=match_id,
+            command_type=command_type,
+            status=CMD_REQUESTED,
+            payload=payload,
+            correlation_id=correlation_id,
+            created_at=datetime.now(UTC),
+        )
+        uow.game_commands.add(cmd)
     uow.matches.save(match)
     # Persist desired + requested before network call
     flush = getattr(uow, "flush", None)
@@ -106,6 +119,7 @@ def issue_match_command(
         server_id=match.game_server_id,
         payload=payload,
         correlation_id=correlation_id,
+        command_secret=resolve_webhook_secret(match.webhook_secret),
     )
     _apply_ack(cmd, match, ack)
     demo_info = None

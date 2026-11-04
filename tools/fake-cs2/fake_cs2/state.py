@@ -61,6 +61,7 @@ class MatchState:
     match_id: str
     server_id: str
     map_name: str = "de_mirage"
+    workshop_id: str | None = None
     round: int = 0
     score_a: int = 0
     score_b: int = 0
@@ -76,7 +77,7 @@ class MatchState:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return {
+            body = {
                 "match_id": self.match_id,
                 "server_id": self.server_id,
                 "map": self.map_name,
@@ -90,6 +91,9 @@ class MatchState:
                 "players": list(self.players),
                 "allowlist": {"steam_ids": list(self.allowlist_steam_ids)},
             }
+            if self.workshop_id:
+                body["workshop_id"] = self.workshop_id
+            return body
 
     def next_sequence(self) -> int:
         with self._lock:
@@ -161,15 +165,20 @@ class MatchState:
             if self.completed:
                 raise ValueError("match already completed")
             self.map_name = str(payload.get("map", self.map_name))
+            workshop = payload.get("workshop_id")
+            self.workshop_id = str(workshop).strip() if isinstance(workshop, str) and workshop.strip() else None
             self.loaded = True
             self.phase = "warmup"
             self.round = 0
             self.score_a = 0
             self.score_b = 0
-            self.paused = False
+            self.paused = payload.get("hold") is True
             self.completed = False
             self.players = mock_players()
-            return {"loaded": True, "map": self.map_name}
+            loaded: dict[str, Any] = {"loaded": True, "map": self.map_name}
+            if self.workshop_id:
+                loaded["workshop_id"] = self.workshop_id
+            return loaded
 
         if command_type == "PauseMatch":
             if not self.loaded:

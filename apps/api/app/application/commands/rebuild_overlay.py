@@ -40,6 +40,8 @@ def rebuild_overlay_snapshot(
     notify: bool = True,
     live_fx: dict[str, Any] | None = None,
     clear_fx: bool = False,
+    live_action: dict[str, Any] | None = None,
+    clear_action: bool = False,
 ) -> dict[str, Any]:
     """
     Merge → bump revision → persist → optional outbox overlay.updated.
@@ -47,6 +49,7 @@ def rebuild_overlay_snapshot(
 
     live_fx: ephemeral CS2 chrome (bomb / round). If omitted, previous fx is kept
     unless clear_fx=True.
+    live_action: kill ticker. Independent of live_fx.
     """
     existing = uow.overlays.get(match.id)
     revision = (existing.revision if existing else 0) + 1
@@ -59,6 +62,8 @@ def rebuild_overlay_snapshot(
         previous=existing,
         live_fx=live_fx,
         clear_fx=clear_fx,
+        live_action=live_action,
+        clear_action=clear_action,
     )
     return state.to_message()
 
@@ -84,6 +89,7 @@ _ALLOWED_OVERRIDE_KEYS = frozenset(
         "judge_banner",
         "player_cards_mode",
         "auto_mvp",
+        "overlay_delay_seconds",
     }
 )
 _PLAYER_CARD_MODES = frozenset({"hidden", "auto", "always"})
@@ -127,6 +133,15 @@ def apply_overlay_override(
                     raise ValueError("player_cards_mode must be hidden, auto or always")
                 if key == "auto_mvp":
                     merged[key] = bool(value)
+                    continue
+                if key == "overlay_delay_seconds":
+                    try:
+                        delay = float(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("overlay_delay_seconds must be a number") from exc
+                    if delay != delay or delay < 0:
+                        raise ValueError("overlay_delay_seconds must be ≥ 0")
+                    merged[key] = min(delay, 8.0)
                     continue
                 merged[key] = value
         existing.manual_overrides = merged
@@ -199,6 +214,8 @@ def _persist_snapshot(
     previous: OverlayState | None = None,
     live_fx: dict[str, Any] | None = None,
     clear_fx: bool = False,
+    live_action: dict[str, Any] | None = None,
+    clear_action: bool = False,
 ) -> OverlayState:
     production = _ensure_production(uow, match.id)
 
@@ -217,6 +234,14 @@ def _persist_snapshot(
     elif previous and isinstance(previous.data.get("fx"), dict):
         fx = dict(previous.data["fx"])
 
+    action: dict[str, Any] | None = None
+    if clear_action:
+        action = None
+    elif live_action is not None:
+        action = live_action
+    elif previous and isinstance(previous.data.get("action"), dict):
+        action = dict(previous.data["action"])
+
     by_steam = platform_players_by_steam(
         [
             player
@@ -233,6 +258,7 @@ def _persist_snapshot(
         branding=_branding_for_match(uow, match),
         tournament_name=_tournament_name(uow, match),
         live_fx=fx,
+        live_action=action,
         player_cards=cards,
     )
     state = OverlayState(

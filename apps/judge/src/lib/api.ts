@@ -13,6 +13,12 @@ export type MatchPublic = {
   judge_banner: string | null;
   actual_paused: boolean;
   desired_paused: boolean;
+  series?: {
+    version: number;
+    phase: string;
+    duel: number;
+    rounds: { n: number; winner: string }[];
+  } | null;
 };
 
 export type RedeemResult = {
@@ -30,13 +36,87 @@ export type JudgeSession = {
   matchId: string;
   role: string;
   caps: string[];
+  expiresAt: string;
 };
 
-/** Invite raw token from `?token=` (or `?invite=`). */
-export function resolveInviteToken(search: string): string | null {
-  const q = new URLSearchParams(search);
+const JUDGE_SESSION_KEY = 'stk_judge_session';
+
+export function saveJudgeSession(session: JudgeSession): void {
+  try {
+    sessionStorage.setItem(JUDGE_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    /* private mode */
+  }
+}
+
+export function loadJudgeSession(nowMs = Date.now()): JudgeSession | null {
+  try {
+    const raw = sessionStorage.getItem(JUDGE_SESSION_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Partial<JudgeSession>;
+    if (!data.accessToken || !data.matchId || !data.expiresAt) return null;
+    if (Date.parse(data.expiresAt) <= nowMs) {
+      sessionStorage.removeItem(JUDGE_SESSION_KEY);
+      return null;
+    }
+    return {
+      accessToken: data.accessToken,
+      matchId: data.matchId,
+      role: data.role || 'judge',
+      caps: Array.isArray(data.caps) ? data.caps : [],
+      expiresAt: data.expiresAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Invite from the address fragment, or from an older ?token= link. */
+export function resolveInviteToken(search: string, hash = ''): string | null {
+  const fromHash = tokenFromHash(hash);
+  if (fromHash) return fromHash;
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const raw = (q.get('token') || q.get('invite') || '').trim();
   return raw || null;
+}
+
+function tokenFromHash(hash: string): string | null {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return null;
+  const q = new URLSearchParams(raw);
+  const token = (q.get('token') || q.get('invite') || '').trim();
+  return token || null;
+}
+
+/** Drop the invite from the fragment. Keep anything else that was there. */
+export function stripInviteHash(hash: string): string {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return '';
+  const q = new URLSearchParams(raw);
+  if (!q.has('token') && !q.has('invite')) return hash.startsWith('#') || !hash ? hash : `#${hash}`;
+  q.delete('token');
+  q.delete('invite');
+  const s = q.toString();
+  return s ? `#${s}` : '';
+}
+
+/** Drop ?token= / ?invite=; keep other query params. */
+export function stripInviteSearch(search: string): string {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  q.delete('token');
+  q.delete('invite');
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export function hideInviteInAddressBar(): void {
+  if (typeof window === 'undefined') return;
+  const nextSearch = stripInviteSearch(window.location.search);
+  const nextHash = stripInviteHash(window.location.hash);
+  const url = `${window.location.pathname}${nextSearch}${nextHash}`;
+  const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (url === cur) return;
+  window.history.replaceState(window.history.state, '', url);
 }
 
 async function api<T>(
@@ -72,8 +152,37 @@ export function redeemInvite(token: string) {
   });
 }
 
+export function postSeries(
+  matchId: string,
+  accessToken: string,
+  body: Record<string, unknown>,
+) {
+  return api<{ match: MatchPublic }>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/series`,
+    { method: 'POST', body: JSON.stringify(body), accessToken },
+  );
+}
+
 export function getMatch(matchId: string) {
   return api<MatchPublic>(`/api/v1/matches/${encodeURIComponent(matchId)}`);
+}
+
+export type ServerHold = {
+  confirmed: boolean;
+  paused: boolean;
+  scene: string | null;
+  scene_live: boolean;
+};
+
+export function holdServer(
+  matchId: string,
+  accessToken: string,
+  action: 'pause' | 'resume',
+) {
+  return api<ServerHold>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/server/${action}`,
+    { method: 'POST', accessToken },
+  );
 }
 
 export function requestReview(matchId: string, accessToken: string) {
@@ -108,11 +217,11 @@ export function resolveReview(
 export function reviewStatusLabel(status: string): string {
   switch (status) {
     case 'none':
-      return 'Проверки нет — матч идёт';
+      return 'Матч идёт — проверки нет';
     case 'requested':
-      return 'Проверка запрошена — ждём паузу на закупке';
+      return 'Ждём паузу на закупке следующего раунда';
     case 'pause_pending':
-      return 'Пауза готовится на сервере';
+      return 'Сервер ставит игру на паузу';
     case 'paused':
       return 'Техническая пауза — нужно решение';
     case 'resolved':
@@ -152,13 +261,13 @@ export function reviewActionHint(status: string, matchStatus: string): string {
     case 'none':
     case 'cancelled':
     case 'resolved':
-      return 'Если нужен разбор — нажмите «Запросить проверку».';
+      return 'Сейчас ничего делать не нужно. Если нужен разбор — нажмите «Запросить проверку».';
     case 'requested':
-      return 'Пауза включится на закупке следующего раунда. Можно отменить, пока пауза не началась.';
+      return 'Пауза включится на закупке следующего раунда. Пока можно отменить.';
     case 'pause_pending':
-      return 'Подождите — сервер подтверждает паузу. Кнопки появятся сами.';
+      return 'Ничего не нажимайте — ждём, пока игра встанет на паузу.';
     case 'paused':
-      return 'Выберите: продолжить матч или выдать техническое поражение.';
+      return 'Выберите внизу: продолжить матч или выдать техническое поражение.';
     default:
       return '';
   }
@@ -166,6 +275,9 @@ export function reviewActionHint(status: string, matchStatus: string): string {
 
 export function humanApiError(raw: string): string {
   const t = raw.trim();
+  if (/failed to fetch|networkerror|load failed|err_connection|econnrefused/i.test(t)) {
+    return 'Нет связи с сервером. Проверьте ссылку и обновите страницу.';
+  }
   if (/401|unauthorized|invalid.?token|expired/i.test(t)) {
     return 'Ссылка устарела или уже использована. Попросите у организатора новую.';
   }
@@ -178,6 +290,17 @@ export function humanApiError(raw: string): string {
   if (/404/i.test(t)) {
     return 'Матч не найден. Проверьте ссылку у организатора.';
   }
-  if (t.length > 160) return t.slice(0, 160) + '…';
-  return t || 'Неизвестная ошибка';
+  if (/^5\d\d\b|internal server|service unavailable/i.test(t)) {
+    return 'Сервер не ответил. Подождите минуту и обновите страницу.';
+  }
+  if (/[а-яё]/i.test(t)) {
+    return t.length > 160 ? t.slice(0, 160) + '…' : t;
+  }
+  return 'Что-то пошло не так. Обновите страницу.';
+}
+
+export function pauseStateLabel(actual: boolean, desired: boolean): string {
+  if (actual) return 'игра стоит';
+  if (desired) return 'запрошена, на сервере ещё нет';
+  return 'нет';
 }

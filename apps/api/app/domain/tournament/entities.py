@@ -29,5 +29,9 @@ class Tournament:
             "name": self.name,
             "format": self.format,
             "status": self.status,
-            "settings": dict(self.settings_json),
+            "settings": {
+                key: value
+                for key, value in self.settings_json.items()
+                if key != "staff"
+            },
         }

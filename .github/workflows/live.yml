@@ -1,0 +1,227 @@
+name: live
+
+on:
+  push:
+    branches: [live]
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: live-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Only the tip of live is published
+        id: tip
+        run: |
+          git fetch origin live
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/live)" ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Which parts changed
+        if: steps.tip.outputs.skip == '0'
+        id: parts
+        run: |
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            git ls-files > /tmp/changed.txt
+          else
+            git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" > /tmp/changed.txt
+          fi
+          python3 - <<'PY'
+          import json, pathlib, sys
+          sys.path.insert(0, "tools")
+          from live_receive.manifest import classify
+          paths = [line.strip() for line in pathlib.Path("/tmp/changed.txt").read_text().splitlines() if line.strip()]
+          found = classify(paths)
+          pathlib.Path("/tmp/parts.json").write_text(json.dumps(found))
+          print(json.dumps(found))
+          PY
+
+      - uses: actions/setup-node@v4
+        if: steps.tip.outputs.skip == '0'
+        with:
+          node-version: "22"
+
+      - name: Build pages
+        if: steps.tip.outputs.skip == '0'
+        env:
+          VITE_STK_BUILD_ID: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil, subprocess
+          from pathlib import Path
+          parts = json.loads(Path("/tmp/parts.json").read_text())
+          static = parts.get("static") or {}
+          apps = []
+          if static.get("overlay") or static.get("watch"):
+              apps.append(("apps/overlay", "overlay"))
+          if static.get("director"):
+              apps.append(("apps/dashboard", "director"))
+          if static.get("judge"):
+              apps.append(("apps/judge", "judge"))
+          out = Path("/tmp/static")
+          if out.exists():
+              shutil.rmtree(out)
+          for folder, name in apps:
+              subprocess.check_call(["npm", "ci"], cwd=folder)
+              subprocess.check_call(["npm", "run", "build"], cwd=folder, env={**os.environ, "VITE_STK_BUILD_ID": os.environ["VITE_STK_BUILD_ID"]})
+              dest = out / name
+              shutil.copytree(Path(folder) / "dist", dest)
+              (dest / "version.json").write_text(json.dumps({"id": os.environ["VITE_STK_BUILD_ID"]}))
+          if any(out.iterdir()) if out.exists() else False:
+              shutil.make_archive("/tmp/static", "zip", out)
+          PY
+
+      - uses: actions/setup-go@v5
+        if: steps.tip.outputs.skip == '0'
+        with:
+          go-version: "1.22"
+
+      - name: Build director agent
+        if: steps.tip.outputs.skip == '0'
+        run: |
+          python3 -c 'import json; print(json.load(open("/tmp/parts.json")).get("agent",{}).get("apply", False))' | grep -q True || exit 0
+          cd apps/director-agent
+          GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=${{ github.sha }}" -o /tmp/stk-director-agent.next.exe ./cmd/agent
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("/tmp/agent.zip", "w") as zf:
+              zf.write("/tmp/stk-director-agent.next.exe", "stk-director-agent.next.exe")
+          PY
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.tip.outputs.skip == '0'
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build bridge
+        if: steps.tip.outputs.skip == '0'
+        run: |
+          python3 -c 'import json; print(json.load(open("/tmp/parts.json")).get("bridge",{}).get("apply", False))' | grep -q True || exit 0
+          dotnet build infra/game-server/plugins/STK.Bridge/STK.Bridge.csproj -c Release
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          root = next(Path("infra/game-server/plugins/STK.Bridge").rglob("STK.Bridge.dll")).parent
+          with zipfile.ZipFile("/tmp/bridge.zip", "w") as zf:
+              for name in ("STK.Bridge.dll", "STK.Bridge.deps.json", "STK.Bridge.pdb"):
+                  zf.write(root / name, name)
+          PY
+
+      - uses: docker/login-action@v3
+        if: steps.tip.outputs.skip == '0'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build match service image
+        if: steps.tip.outputs.skip == '0'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          parts = json.loads(Path("/tmp/parts.json").read_text())
+          api = parts.get("api") or {}
+          Path("/tmp/api-apply").write_text("1" if api.get("apply") else "0")
+          PY
+          if [ "$(cat /tmp/api-apply)" != "1" ]; then
+            exit 0
+          fi
+          docker build -t "ghcr.io/${{ github.repository }}/api:${{ github.sha }}" apps/api
+          docker push "ghcr.io/${{ github.repository }}/api:${{ github.sha }}"
+
+      - name: Publish the live mark
+        if: steps.tip.outputs.skip == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch origin live
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/live)" ]; then
+            echo "a newer commit landed; this build is not marked live"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          parts = json.loads(Path("/tmp/parts.json").read_text())
+          sha = os.environ["GITHUB_SHA"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          manifest = {"sha": sha, "schema_blocked": parts.get("schema_blocked", False), "ignored": parts.get("ignored", [])}
+          def add(name, filename, body):
+              if not Path(filename).is_file():
+                  return
+              digest = hashlib.sha256(Path(filename).read_bytes()).hexdigest()
+              body["url"] = f"https://api.github.com/repos/{repo}/releases/assets/PLACEHOLDER-{name}"
+              body["sha256"] = digest
+              body["file"] = filename
+          if parts.get("static"):
+              manifest["static"] = dict(parts["static"])
+              add("static", "/tmp/static.zip", manifest["static"])
+          if parts.get("api"):
+              manifest["api"] = dict(parts["api"])
+              if parts["api"].get("apply"):
+                  manifest["api"]["image"] = f"ghcr.io/{repo}/api:{sha}"
+          if parts.get("agent"):
+              manifest["agent"] = {"apply": True}
+              add("agent", "/tmp/agent.zip", manifest["agent"])
+          if parts.get("bridge"):
+              manifest["bridge"] = {"apply": True}
+              add("bridge", "/tmp/bridge.zip", manifest["bridge"])
+          Path("/tmp/live-manifest.json").write_text(json.dumps(manifest))
+          PY
+          gh release delete live --yes || true
+          git push origin :refs/tags/live || true
+          git tag -f live
+          git push origin refs/tags/live --force
+          files=""
+          [ -f /tmp/static.zip ] && files="$files /tmp/static.zip"
+          [ -f /tmp/agent.zip ] && files="$files /tmp/agent.zip"
+          [ -f /tmp/bridge.zip ] && files="$files /tmp/bridge.zip"
+          gh release create live /tmp/live-manifest.json $files --title "live" --notes "Current show build"
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/tags/live",
+              headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "stk-live"},
+          )
+          release = json.loads(urllib.request.urlopen(req).read().decode())
+          by_name = {a["name"]: a["url"] for a in release["assets"]}
+          manifest = json.loads(Path("/tmp/live-manifest.json").read_text())
+          for key, filename in (("static", "static.zip"), ("agent", "agent.zip"), ("bridge", "bridge.zip")):
+              part = manifest.get(key)
+              if isinstance(part, dict) and filename in by_name:
+                  part["url"] = by_name[filename]
+                  part.pop("file", None)
+          # Replace the asset by uploading the corrected manifest.
+          Path("/tmp/live-manifest.json").write_text(json.dumps(manifest))
+          PY
+          gh release upload live /tmp/live-manifest.json --clobber
+
+      - name: Schema changes stay off the show
+        if: steps.tip.outputs.skip == '0'
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          parts = json.loads(Path("/tmp/parts.json").read_text())
+          if parts.get("schema_blocked"):
+              print("this push changes the database and was not applied to the match service")
+              sys.exit(1)
+          PY

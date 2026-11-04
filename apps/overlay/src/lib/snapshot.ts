@@ -14,6 +14,7 @@ export type OverlayFx = {
   side?: string | null;
   site?: string | number | null;
   timer_sec?: number | null;
+  plant_timer_sec?: number | null;
   has_kit?: boolean;
   reason?: string | null;
   round?: number | null;
@@ -43,6 +44,24 @@ export type OverlayPlayerCards = {
   team_b: OverlayPlayerCard[];
 };
 
+export type OverlayAction = {
+  kind: string;
+  at: string;
+  ttl_ms: number;
+  seq: number;
+  label: string;
+  headshot?: boolean;
+  weapon?: string | null;
+  attacker_name?: string | null;
+  attacker_steam_id?: string | null;
+  attacker_side?: string | null;
+  victim_name?: string | null;
+  victim_steam_id?: string | null;
+  victim_side?: string | null;
+  side?: string | null;
+  kills_in_round?: number | null;
+};
+
 export type OverlayData = {
   scene: string;
   team_a: OverlayTeam;
@@ -61,8 +80,31 @@ export type OverlayData = {
     colors: Record<string, string>;
   };
   fx?: OverlayFx | null;
+  /** Kill ticker; independent of bomb/round `fx`. */
+  action?: OverlayAction | null;
   /** Optional; omit = no strip. Empty arrays = do not paint fake zeros. */
   player_cards?: OverlayPlayerCards;
+  /** Shared overlay shift (seconds). Missing = 0. URL `?delay=` overrides. */
+  overlay_delay_seconds?: number;
+  /** Duel card. Missing = ordinary match. */
+  series?: OverlaySeries;
+};
+
+export type OverlaySeries = {
+  version: number;
+  phase: string;
+  duel: number;
+  score: { a: number; b: number };
+  players: { a: { name: string } | null; b: { name: string } | null };
+  maps: { name: string; state: string }[];
+  rounds_played: number;
+  marks: ('ct' | 't')[];
+  side: string | null;
+  side_team: string | null;
+  ot: string;
+  notice: { text: string; ttl_ms: number } | null;
+  due: { end: number; count: number; by: string } | null;
+  upcoming: { end: number; count: number; left: number } | null;
 };
 
 export type OverlaySnapshot = {
@@ -146,6 +188,72 @@ function parsePlayerCards(raw: unknown): OverlayPlayerCards | undefined {
   };
 }
 
+function parseSeries(raw: unknown): OverlaySeries | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const s = raw as Record<string, unknown>;
+  if (typeof s.phase !== 'string') return undefined;
+  const score = s.score;
+  if (!score || typeof score !== 'object' || Array.isArray(score)) return undefined;
+  const sc = score as Record<string, unknown>;
+  const person = (value: unknown): { name: string } | null => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const name = (value as Record<string, unknown>).name;
+    return typeof name === 'string' && name.trim() ? { name: name.trim() } : null;
+  };
+  const playersRaw =
+    s.players && typeof s.players === 'object' && !Array.isArray(s.players)
+      ? (s.players as Record<string, unknown>)
+      : {};
+  const maps = Array.isArray(s.maps)
+    ? s.maps.flatMap((row) => {
+        if (!row || typeof row !== 'object') return [];
+        const item = row as Record<string, unknown>;
+        if (typeof item.name !== 'string' || typeof item.state !== 'string') return [];
+        return [{ name: item.name, state: item.state }];
+      })
+    : [];
+  const windowOf = (value: unknown): { end: number; count: number; by: string } | null => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const w = value as Record<string, unknown>;
+    if (typeof w.end !== 'number' || typeof w.count !== 'number' || typeof w.by !== 'string') return null;
+    return { end: w.end, count: w.count, by: w.by };
+  };
+  const upcoming = (() => {
+    if (!s.upcoming || typeof s.upcoming !== 'object' || Array.isArray(s.upcoming)) return null;
+    const u = s.upcoming as Record<string, unknown>;
+    if (typeof u.end !== 'number' || typeof u.count !== 'number' || typeof u.left !== 'number') return null;
+    return { end: u.end, count: u.count, left: u.left };
+  })();
+  const notice = (() => {
+    if (!s.notice || typeof s.notice !== 'object' || Array.isArray(s.notice)) return null;
+    const n = s.notice as Record<string, unknown>;
+    if (typeof n.text !== 'string' || !n.text.trim()) return null;
+    const ttl = typeof n.ttl_ms === 'number' ? n.ttl_ms : 5000;
+    return { text: n.text, ttl_ms: ttl };
+  })();
+  return {
+    version: typeof s.version === 'number' ? s.version : 0,
+    phase: s.phase,
+    duel: typeof s.duel === 'number' ? s.duel : 1,
+    score: {
+      a: typeof sc.a === 'number' ? sc.a : 0,
+      b: typeof sc.b === 'number' ? sc.b : 0,
+    },
+    players: { a: person(playersRaw.a), b: person(playersRaw.b) },
+    maps,
+    rounds_played: typeof s.rounds_played === 'number' ? s.rounds_played : 0,
+    marks: Array.isArray(s.marks)
+      ? s.marks.filter((item): item is 'ct' | 't' => item === 'ct' || item === 't')
+      : [],
+    side: s.side === 'ct' || s.side === 't' ? s.side : null,
+    side_team: s.side_team === 'a' || s.side_team === 'b' ? s.side_team : null,
+    ot: typeof s.ot === 'string' ? s.ot : 'none',
+    notice,
+    due: windowOf(s.due),
+    upcoming,
+  };
+}
+
 /** Parse WS/HTTP overlay.snapshot; rejects wrong type/protocol. */
 export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
   const msg = asRecord(raw, 'snapshot');
@@ -202,6 +310,12 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
         site: typeof f.site === 'string' || typeof f.site === 'number' ? f.site : null,
         timer_sec:
           typeof f.timer_sec === 'number' ? f.timer_sec : f.timer_sec != null ? Number(f.timer_sec) : null,
+        plant_timer_sec:
+          typeof f.plant_timer_sec === 'number'
+            ? f.plant_timer_sec
+            : f.plant_timer_sec != null
+              ? Number(f.plant_timer_sec)
+              : null,
         has_kit: Boolean(f.has_kit),
         reason: typeof f.reason === 'string' ? f.reason : null,
         round: typeof f.round === 'number' ? f.round : null,
@@ -209,6 +323,30 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
         mvp_avatar_url: typeof f.mvp_avatar_url === 'string' ? f.mvp_avatar_url : null,
         mvp_reason: typeof f.mvp_reason === 'string' ? f.mvp_reason : null,
         mvp_steam_id: typeof f.mvp_steam_id === 'string' ? f.mvp_steam_id : null,
+      };
+    }
+  }
+
+  let action: OverlayAction | null = null;
+  if (dataRaw.action && typeof dataRaw.action === 'object' && !Array.isArray(dataRaw.action)) {
+    const a = dataRaw.action as Record<string, unknown>;
+    if (typeof a.kind === 'string' && typeof a.label === 'string') {
+      action = {
+        kind: a.kind,
+        at: typeof a.at === 'string' ? a.at : new Date().toISOString(),
+        ttl_ms: typeof a.ttl_ms === 'number' ? a.ttl_ms : Number(a.ttl_ms) || 2400,
+        seq: typeof a.seq === 'number' ? a.seq : Number(a.seq) || 0,
+        label: a.label,
+        headshot: Boolean(a.headshot),
+        weapon: typeof a.weapon === 'string' ? a.weapon : null,
+        attacker_name: typeof a.attacker_name === 'string' ? a.attacker_name : null,
+        attacker_steam_id: typeof a.attacker_steam_id === 'string' ? a.attacker_steam_id : null,
+        attacker_side: typeof a.attacker_side === 'string' ? a.attacker_side : null,
+        victim_name: typeof a.victim_name === 'string' ? a.victim_name : null,
+        victim_steam_id: typeof a.victim_steam_id === 'string' ? a.victim_steam_id : null,
+        victim_side: typeof a.victim_side === 'string' ? a.victim_side : null,
+        side: typeof a.side === 'string' ? a.side : null,
+        kills_in_round: typeof a.kills_in_round === 'number' ? a.kills_in_round : null,
       };
     }
   }
@@ -240,7 +378,13 @@ export function parseOverlaySnapshot(raw: unknown): OverlaySnapshot {
         typeof dataRaw.tournament_name === 'string' ? dataRaw.tournament_name : null,
       branding,
       fx,
+      ...(action ? { action } : {}),
       ...(player_cards ? { player_cards } : {}),
+      ...(typeof dataRaw.overlay_delay_seconds === 'number' ||
+      (typeof dataRaw.overlay_delay_seconds === 'string' && dataRaw.overlay_delay_seconds !== '')
+        ? { overlay_delay_seconds: asFiniteNumber(dataRaw.overlay_delay_seconds, 0) }
+        : {}),
+      ...(parseSeries(dataRaw.series) ? { series: parseSeries(dataRaw.series) } : {}),
     },
   };
 }

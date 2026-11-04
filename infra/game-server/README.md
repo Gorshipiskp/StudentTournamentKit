@@ -18,11 +18,25 @@
 
 ## Установка на Ubuntu VPS
 
+**CI / `verify.ps1` не качают CS2** (`steamcmd app_update 730` в них нет).
+
+Цикл: один раз SteamCMD + плагины → снимок хостера → каждый игровой день `cs2-up.sh` (без секретов dedicated не стартует).
+
 ```bash
-# с машины разработчика / на VPS после git clone
+# план (безопасно, в том числе с ноутбука)
 ./scripts/deploy-cs2.sh --dry-run
-sudo ./scripts/deploy-cs2.sh --yes   # SteamCMD + apt scaffolding; остальное — по чеклисту ниже
+./scripts/install-linux-cs2-plugins.sh --dry-run
+
+# на VPS после app_update 730 (оператор, не CI)
+sudo ./scripts/deploy-cs2.sh --yes
+# или, если дерево CS2 уже есть:
+CS2_INSTALL_DIR=/opt/cs2 ./scripts/install-linux-cs2-plugins.sh --yes
+
+# день матча (нужны PLATFORM_URL, CS2_WEBHOOK_SECRET, STK_SERVER_ID)
+./scripts/cs2-up.sh
 ```
+
+Windows DS владельца **не** этот путь: `install-local-cs2-plugins.ps1` + `live-cs2-local.ps1` — [LOCAL-CS2-DS.md](./LOCAL-CS2-DS.md).
 
 Windows-хелпер (только план): `.\scripts\deploy-cs2.ps1`
 
@@ -73,7 +87,7 @@ cd C:\BestCSTournaments
 Ручной путь:
 
 1. Register + `assign-server` (`endpoint_url=http://127.0.0.1:27099`).
-2. В Bridge `config.json`: те же `MatchId`, `ServerId`, `WebhookSecret`, `PlatformUrl`.
+2. В Bridge тот же `MatchId` / `ServerId`: правка `config.json` **или** в консоли DS `stk_matchid` / `stk_serverid` без рестарта ([Bridge RCON](./plugins/STK.Bridge/README.md)).
 3. Организатор: **Старт на локальном сервере** или `POST …/start-live`.
 4. DS шлёт `heartbeat` / `round_*` → счёт на матче.
 
@@ -103,7 +117,8 @@ Env: `DEMO_DURABLE_ROOT` (по умолчанию `data/demos` от корня �
 |-----------|-----------|
 | CONTRACT + Fake | working |
 | Bridge skeleton | **0.2.0** CSS round events; build net8 |
-| deploy-cs2.sh | dry-run + scaffolding; полный Steam/CSS — оператор на VPS |
+| deploy-cs2.sh | first-image: steamcmd бинарь + вызов Linux-установщика плагинов (без app_update 730) |
 | **Local CS2 DS (@owner)** | Metamod + CSS + MatchZy + STK.Bridge — `scripts/install-local-cs2-plugins.ps1` |
+| **Linux CS2 (выезд)** | `install-linux-cs2-plugins.sh` + ежедневный `cs2-up.sh` |
 | live start Platform | `POST …/start-live` после assign (Fake `…/start` без регрессии) |
 | live_smoke | owner track — рестарт DS + start-live |

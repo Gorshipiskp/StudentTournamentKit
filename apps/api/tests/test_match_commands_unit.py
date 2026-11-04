@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.application.commands.create_match import create_match
-from app.application.commands.issue_match_command import issue_match_command
-from app.domain.match.game_command import TYPE_PAUSE, TYPE_RESUME
+from app.application.commands.issue_match_command import _apply_ack, issue_match_command
+from app.domain.match.entities import MATCH_LIVE, Match
+from app.domain.match.game_command import TYPE_FORFEIT, TYPE_PAUSE, TYPE_RESUME, GameCommand
 from app.infrastructure.adapters.cs2.command_client import CommandAck
 from tests.fakes import InMemoryUnitOfWork
 
@@ -26,6 +27,28 @@ class ScriptedTransport:
                 result=None,
             )
         return self.acks.pop(0)
+
+
+def test_duplicate_forfeit_without_a_score_keeps_the_old_score() -> None:
+    match = Match(
+        id="m_ff",
+        tournament_id="t",
+        status=MATCH_LIVE,
+        score_team_a=8,
+        score_team_b=5,
+        version=4,
+    )
+    cmd = GameCommand(command_id="c-ff", match_id="m_ff", command_type=TYPE_FORFEIT)
+    _apply_ack(
+        cmd,
+        match,
+        CommandAck(http_status=200, ack_status="duplicate", error=None, result=None),
+    )
+    assert cmd.status == "confirmed"
+    assert match.status == "forfeited"
+    assert match.score_team_a == 8
+    assert match.score_team_b == 5
+    assert match.version == 5
 
 
 def test_pause_sets_desired_then_actual_on_confirmed() -> None:

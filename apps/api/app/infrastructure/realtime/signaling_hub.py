@@ -9,6 +9,7 @@ from typing import Any
 
 from starlette.websockets import WebSocket
 
+from app.infrastructure.realtime.fanout import PENDING_LIMIT, offer
 from app.domain.signaling.messages import (
     MAX_SUBSCRIBERS,
     ROLE_PUBLISHER,
@@ -28,7 +29,9 @@ class SignalingPeer:
     peer_id: str
     role: str
     websocket: WebSocket
-    queue: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    queue: asyncio.Queue[dict[str, Any]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=PENDING_LIMIT)
+    )
 
 
 class SignalingHub:
@@ -37,6 +40,7 @@ class SignalingHub:
     def __init__(self) -> None:
         self._rooms: dict[str, dict[str, SignalingPeer]] = {}
         self._lock = asyncio.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def try_register(
         self,
@@ -48,6 +52,7 @@ class SignalingHub:
     ) -> tuple[SignalingPeer | None, str | None]:
         """Accept socket and register. Returns (peer, error_code) — error_code e.g. 'full'."""
         await websocket.accept()
+        self._loop = asyncio.get_running_loop()
         async with self._lock:
             room = self._rooms.setdefault(match_id, {})
             if role == ROLE_SUBSCRIBER:
@@ -144,10 +149,8 @@ class SignalingHub:
         return None
 
     def _enqueue(self, peer: SignalingPeer, message: dict[str, Any]) -> None:
-        try:
-            peer.queue.put_nowait(message)
-        except Exception:
-            logger.exception("signaling_enqueue_failed peer_id=%s", peer.peer_id)
+        if not offer(peer.queue, message, loop=self._loop):
+            logger.warning("signaling_enqueue_failed peer_id=%s", peer.peer_id)
 
     def reset(self) -> None:
         """Test helper."""

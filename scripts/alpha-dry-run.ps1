@@ -179,6 +179,6 @@ if (-not $apiUp) {
 }
 
 Write-Host "ALPHA DRY-RUN OK - automated checks passed; finish human checklist for owner sign-off" -ForegroundColor Green
-Write-Host "live_cs2 / live_webrtc / live_twitch = blocked (optional tracks)" -ForegroundColor Yellow
+Write-Host "Fake Alpha only. Live CS2 / WHIP / remote broadcast: TZ009 / TZ011 / TZ016 owner smoke." -ForegroundColor Yellow
 Write-Host "Runbook: docs/ALPHA-RUNBOOK.md" -ForegroundColor Yellow
 exit 0

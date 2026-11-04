@@ -53,12 +53,33 @@ def _auth(token: str) -> dict[str, str]:
 
 def test_start_and_staff_links_require_auth(client: TestClient) -> None:
     mid = f"m_ops_{uuid4().hex[:6]}"
-    client.post(
+    assert client.post(
         "/api/v1/matches",
         json={"match_id": mid, "game_server_id": "srv", "map_name": "de_mirage"},
+    ).status_code == 401
+    assert client.get("/api/v1/game-servers").status_code == 401
+    assert client.post(
+        "/api/v1/game-servers",
+        json={
+            "server_id": "srv_ops",
+            "endpoint_url": "http://127.0.0.1:1",
+            "webhook_secret": "x",
+        },
+    ).status_code == 401
+    assert client.post(
+        "/api/v1/invites", json={"match_id": mid, "role": "judge"}
+    ).status_code == 401
+    assert client.post("/internal/foundation/probe").status_code == 401
+
+    created = client.post(
+        "/api/v1/matches",
+        headers=_auth(_login(client)),
+        json={"match_id": mid, "game_server_id": "srv", "map_name": "de_mirage"},
     )
+    assert created.status_code == 200, created.text
     assert client.post(f"/api/v1/matches/{mid}/start").status_code == 401
     assert client.post(f"/api/v1/matches/{mid}/staff-links").status_code == 401
+    assert client.post(f"/api/v1/matches/{mid}/commands/pause").status_code == 401
 
 
 def test_organizer_start_and_judge_redeem(client: TestClient) -> None:
@@ -66,6 +87,7 @@ def test_organizer_start_and_judge_redeem(client: TestClient) -> None:
     mid = f"m_ops_{uuid4().hex[:6]}"
     created = client.post(
         "/api/v1/matches",
+        headers=_auth(token),
         json={
             "match_id": mid,
             "game_server_id": "srv_fake",
@@ -83,8 +105,26 @@ def test_organizer_start_and_judge_redeem(client: TestClient) -> None:
     links = client.post(f"/api/v1/matches/{mid}/staff-links", headers=_auth(token))
     assert links.status_code == 200, links.text
     body = links.json()
-    assert body["director_url"].endswith(f"/director/{mid}")
+    assert "/director/" in body["director_url"]
+    assert "#token=" in body["director_url"]
+    assert "?token=" not in body["director_url"]
+    assert body["director"]["role"] == "director"
     judge_token = body["judge"]["token"]
+
+    dir_red = client.post(
+        "/api/v1/invites/redeem", json={"token": body["director"]["token"]}
+    )
+    assert dir_red.status_code == 200, dir_red.text
+    dir_access = dir_red.json()["access_token"]
+    scene = client.patch(
+        f"/api/v1/matches/{mid}/production",
+        headers={"Authorization": f"Bearer {dir_access}"},
+        json={"desired_scene": "intro"},
+    )
+    assert scene.status_code == 200, scene.text
+    assert scene.json()["desired"]["scene"] == "intro"
+    ov_pub = client.get(f"/api/v1/matches/{mid}/overlay")
+    assert ov_pub.status_code == 200
 
     redeemed = client.post("/api/v1/invites/redeem", json={"token": judge_token})
     assert redeemed.status_code == 200, redeemed.text

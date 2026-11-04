@@ -30,10 +30,11 @@
    - Smoke: [TZ011-OWNER-SMOKE.md](../workers/developer/notes/TZ011-OWNER-SMOKE.md)
 
 4. **Twitch** (`live_twitch` = **ready**)
-   - OBS → Дополнительно → **Stream Delay ~90–120 с** ([templates §3](../apps/director-agent/templates/README.md))
+   - OBS → Дополнительно → **Stream Delay ~90–120 с** ([templates §6](../apps/director-agent/templates/README.md))
    - Stream key Twitch → старт трансляции (**отдельный выход** от WHIP)
    - На панели режиссёра пройди чек-лист «Задержка Twitch»
    - Контракт: [BROADCAST-DELAY.md](BROADCAST-DELAY.md)
+   - Выездной эфир (CS не на OBS, база ~5 с, два VPS): [TOURNAMENT-BROADCAST.md](TOURNAMENT-BROADCAST.md)
 
 5. После прохода — здесь статус → `done` + дата; кратко в [post-mortem](alpha/POST-MORTEM-TEMPLATE.md).
 
@@ -119,7 +120,7 @@
 **Шаги (обзор):**
 
 1. Контракт: [`docs/BROADCAST-DELAY.md`](BROADCAST-DELAY.md) (ADR-024 v1)
-2. Чек-лист OBS Stream Delay: [templates/README.md §3](../apps/director-agent/templates/README.md) · блок на панели режиссёра
+2. Чек-лист OBS Stream Delay: [templates/README.md §6](../apps/director-agent/templates/README.md) · блок на панели режиссёра
 3. Stream key Twitch в OBS → Трансляция
 4. Значение ~90–120 с (или hint турнира `configured_broadcast_delay_seconds`)
 5. Пробный выход / запись — убедиться, что delay включён

@@ -47,6 +47,60 @@ public static class PlayerRoster
         };
     }
 
+    /// <summary>
+    /// Rifle/AWP in inventory beats the knife still in hands after a buy.
+    /// </summary>
+    public static string DisplayWeapon(string? activeDesigner, IEnumerable<string>? inventory)
+    {
+        var inv = new HashSet<string>(StringComparer.Ordinal);
+        if (inventory is not null)
+        {
+            foreach (var d in inventory)
+            {
+                var w = NormalizeWeapon(d);
+                if (w.Length > 0)
+                    inv.Add(w);
+            }
+        }
+
+        foreach (var ranked in WeaponPriority)
+        {
+            if (inv.Contains(ranked))
+                return ranked;
+        }
+
+        foreach (var w in inv)
+        {
+            if (IsGun(w))
+                return w;
+        }
+
+        return NormalizeWeapon(activeDesigner);
+    }
+
+    public static bool IsGun(string weapon)
+    {
+        if (string.IsNullOrWhiteSpace(weapon))
+            return false;
+        if (NadeKey(weapon) is not null)
+            return false;
+        if (weapon is "c4" or "taser" or "healthshot")
+            return false;
+        if (weapon.StartsWith("knife", StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private static readonly string[] WeaponPriority =
+    [
+        "awp", "ssg08", "scar20", "g3sg1",
+        "ak47", "m4a1_silencer", "m4a1", "aug", "sg556", "famas", "galilar",
+        "mp9", "mac10", "mp7", "mp5sd", "ump45", "p90", "bizon",
+        "nova", "xm1014", "mag7", "sawedoff", "m249", "negev",
+        "deagle", "revolver", "usp_silencer", "glock", "p250", "elite",
+        "fiveseven", "tec9", "cz75a", "hkp2000",
+    ];
+
     public static IReadOnlyList<string> NadesFromInventory(IEnumerable<string>? designers)
     {
         if (designers is null)
@@ -77,7 +131,7 @@ public static class PlayerRoster
             armor = Math.Max(0, pawn.Armor),
             helmet = pawn.Helmet,
             money = Math.Max(0, pawn.Money),
-            weapon = NormalizeWeapon(pawn.WeaponDesigner),
+            weapon = DisplayWeapon(pawn.WeaponDesigner, pawn.InventoryDesigners),
             nades = NadesFromInventory(pawn.InventoryDesigners),
             alive = pawn.Alive,
         };

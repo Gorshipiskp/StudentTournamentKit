@@ -72,6 +72,7 @@ def test_branding_upload_overlay_and_public_logo(client: TestClient) -> None:
     mid = f"m_br_{suffix}"
     m = client.post(
         "/api/v1/matches",
+        headers=_auth(token),
         json={
             "match_id": mid,
             "tournament_id": tid,

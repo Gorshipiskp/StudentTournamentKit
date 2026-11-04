@@ -70,7 +70,7 @@ X-STK-Event-Id: 550e8400-e29b-41d4-a716-446655440000
 | `event_id` | UUID; UNIQUE в той же транзакции, что update match (transport dedup) |
 | `sequence` | Целое ≥ 1; монотонно **per match** (gap / OOO → reconcile, не молча перетирать) |
 | `server_id` | ID зарегистрированного game server |
-| `match_id` | ID матча на Platform |
+| `match_id` | ID матча на Platform. На живом Bridge можно сменить на ходу: RCON `stk_matchid` (sequence с нуля) |
 | `type` | Нормализованный тип (таблица ниже) |
 | `timestamp` | ISO-8601 UTC |
 | `correlation_id` | Опционально; прокидывать сквозь цепочку |
@@ -87,11 +87,13 @@ X-STK-Event-Id: 550e8400-e29b-41d4-a716-446655440000
 | `tech_pause_started` | Фактическая тех. пауза | `reason` (опц.) |
 | `tech_pause_ended` | Пауза снята | — |
 | `match_completed` | Матч окончен на сервере | `score`, `reason` (`normal` \| `forfeit` \| …) |
-| `heartbeat` | Периодический пульс Bridge/Fake | `bridge_version`, `protocol_version`; опционально `players` (тот же состав, что snapshot) |
+| `heartbeat` | Периодический пульс Bridge/Fake; в закупке (freeze) ~1 с; покупка, урон и смерть — доп. пульс | `bridge_version`, `protocol_version`; опционально `players` (тот же состав, что snapshot) |
 | `bomb_planted` | C4 заложена | опц. `site`, `timer_sec` (сек до взрыва, default 40) |
-| `bomb_defuse_start` | Начат дефьюз | опц. `has_kit` |
+| `bomb_defuse_start` | Начат дефьюз | `has_kit`, `timer_sec` (5 с китом / 10 без), опц. `site`, `plant_timer_sec` |
+| `bomb_defuse_abort` | Слезли с бомбы | опц. `site`, `timer_sec` (остаток C4) |
 | `bomb_defused` | Бомба разминирована | опц. `site` |
 | `bomb_exploded` | Взрыв C4 | опц. `site` |
+| `player_death` | Фраг (оверлей: лента + карточки) | `victim` `{steam_id,name,side}`, опц. `attacker` (тот же набор), `weapon`, `headshot`, `kills_in_round`, `ace`, опц. `players` |
 
 Handlers на Platform — идемпотентны: `apply(e); apply(e)` безопасно.
 

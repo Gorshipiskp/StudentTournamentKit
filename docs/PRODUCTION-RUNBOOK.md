@@ -13,6 +13,7 @@
 
 | Нужно | Открой |
 |-------|--------|
+| **Запуск по ролям (команды, скрипты)** | [launch/README.md](launch/README.md) |
 | **Порядок дня матча (Fake)** | [§ День матча](#день-матча-fake--основной-путь) |
 | **Ещё один турнир быстро** | [§ Второй турнир](#второй-турнир-за-часы) |
 | Клики организатора | [alpha/organizer.md](alpha/organizer.md) |
@@ -21,6 +22,8 @@
 | **Второй турнир / Production Ready** | [TZ010-OWNER-SMOKE.md](../workers/developer/notes/TZ010-OWNER-SMOKE.md) |
 | Репетиция Alpha (чеклист владельца) | [ALPHA-RUNBOOK.md](ALPHA-RUNBOOK.md) |
 | Живой CS2 / WHIP / Twitch | [ALPHA-LIVE-TRACKS.md](ALPHA-LIVE-TRACKS.md) |
+| **Выездной эфир** (CS не на OBS, 2 VPS, база ~5 с) | [TOURNAMENT-BROADCAST.md](TOURNAMENT-BROADCAST.md) |
+| Тот же эфир: код, переход, **один локальный ПК** | [TOURNAMENT-BROADCAST-IMPL.md](TOURNAMENT-BROADCAST-IMPL.md) |
 | Сбой «что делать» | [PRODUCTION-RECOVERY.md](PRODUCTION-RECOVERY.md) |
 | Обновить стенд (`git pull`) | [UPDATE.md](UPDATE.md) |
 | Автопроверка стенда | [`scripts/alpha-dry-run.ps1`](../scripts/alpha-dry-run.ps1) · [`verify.ps1`](../scripts/verify.ps1) |
@@ -50,7 +53,7 @@
 | Куда | Обычно |
 |------|--------|
 | Админка | `http://127.0.0.1:5174/admin` |
-| Режиссёр | `http://127.0.0.1:5174/director/{matchId}` |
+| Режиссёр | `http://127.0.0.1:5174/director/{matchId}?token=…` (ссылка из «команда матча») |
 | Overlay | `http://127.0.0.1:5173/overlay/{matchId}` |
 | Судья | invite из staff-ссылок (часто порт `:5175`) |
 | API health | `http://127.0.0.1:8000/health` |

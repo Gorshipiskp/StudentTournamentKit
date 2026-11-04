@@ -78,7 +78,7 @@
         logoPreview = null;
       }
       if (logoInput) logoInput.value = '';
-      toastOk('Оформление сохранено — overlay подхватит цвета и лого');
+      toastOk('Оформление сохранено — табло на эфире подхватит цвета и лого');
       await reload();
     } catch (err) {
       toastErr(humanApiError(err instanceof Error ? err.message : String(err)));
@@ -90,17 +90,18 @@
 
 <AdminShell
   title="Оформление"
-  subtitle="Необязательно — лого и цвета эфира"
+  subtitle="Логотип и цвета на табло. Можно пропустить."
   tournamentName={tournament?.name ?? null}
   {tournamentId}
   current="branding"
+  hint="Цвета и лого видны комментаторам на табло. Можно сразу к сетке — оформление не обязательно."
 >
   {#snippet footer()}
     <a class="btn btn-ghost" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}`}
       >Команды</a
     >
     <a class="btn btn-primary" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}/bracket`}
-      >К сетке →</a
+      >Дальше: сетка</a
     >
   {/snippet}
 
@@ -118,7 +119,7 @@
           </div>
         </label>
         <label class="field">
-          Акцент
+          Акцент (второй цвет)
           <div class="color-row">
             <input type="color" bind:value={accent} />
             <input type="text" bind:value={accent} maxlength="7" />
@@ -134,7 +135,7 @@
           />
         </label>
         <button type="submit" class="btn btn-primary" disabled={busy}>
-          {busy ? 'Сохраняем…' : 'Сохранить'}
+          {busy ? 'Сохраняем…' : 'Сохранить оформление'}
         </button>
       </form>
       <details class="more">
@@ -151,7 +152,7 @@
           {#if logoSrc}
             <img src={logoSrc} alt="Логотип турнира" />
           {:else}
-            <span class="muted">Лого пока нет</span>
+            <span class="muted">Логотипа пока нет — можно сохранить только цвета</span>
           {/if}
           <p class="sample">{tournament?.name || 'Название турнира'}</p>
         </div>

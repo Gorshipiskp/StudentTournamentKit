@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -112,6 +113,30 @@ def test_whep_registry_refresh_same_invite() -> None:
         "m1", jti="3", expires_at=now + 100, invite_id="same", now=now
     )
     assert reg.active_count("m1", now=now) == 1
+
+
+def test_whep_registry_concurrent_cap() -> None:
+    reg = WhepSessionRegistry(max_per_match=2)
+    now = time.time()
+    results: list[bool] = []
+
+    def go(i: int) -> None:
+        ok = reg.try_acquire(
+            "m_race",
+            jti=f"j{i}",
+            expires_at=now + 100,
+            invite_id=f"inv{i}",
+            now=now,
+        )
+        results.append(ok)
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(1 for x in results if x) == 2
+    assert reg.active_count("m_race", now=now) == 2
 
 
 def test_urls_strip_slash(monkeypatch: pytest.MonkeyPatch) -> None:

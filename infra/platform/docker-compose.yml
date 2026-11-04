@@ -2,6 +2,9 @@
 # From repo root:
 #   cp .env.example .env
 #   docker compose --env-file .env -f infra/platform/docker-compose.yml up -d --build
+#
+# Бой (VPS-A, без контейнера mysql): + docker-compose.broadcast.yml
+#   см. infra/platform/README.md § «Боевой Compose»
 
 name: stk-platform
 
@@ -15,7 +18,7 @@ services:
       MYSQL_USER: ${MYSQL_USER:-stk}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme_stk_dev}
     ports:
-      - "${MYSQL_PUBLISH_PORT:-3306}:3306"
+      - "${MYSQL_PUBLISH_BIND:-127.0.0.1}:${MYSQL_PUBLISH_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -35,6 +38,7 @@ services:
       start_period: 20s
 
   api:
+    image: ${STK_API_IMAGE:-stk-platform-api}
     build:
       context: ../../apps/api
       dockerfile: Dockerfile
@@ -48,8 +52,12 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-stk}
       MYSQL_USER: ${MYSQL_USER:-stk}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme_stk_dev}
+      STK_LOG_DIR: /var/stk-logs
+      STK_BUILD_SHA: ${STK_BUILD_SHA:-}
     ports:
-      - "${API_PUBLISH_PORT:-8000}:8000"
+      - "${API_PUBLISH_BIND:-127.0.0.1}:${API_PUBLISH_PORT:-8000}:8000"
+    volumes:
+      - ../../logs:/var/stk-logs
     depends_on:
       mysql:
         condition: service_healthy
@@ -58,7 +66,7 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "${NGINX_HTTP_PORT:-8080}:80"
+      - "${NGINX_HTTP_BIND:-0.0.0.0}:${NGINX_HTTP_PORT:-8080}:80"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/html:/usr/share/nginx/html:ro
@@ -103,11 +111,16 @@ services:
     ports:
       - "${MEDIAMTX_WEBRTC_PORT:-8889}:8889"
       - "${MEDIAMTX_ICE_UDP_PORT:-8189}:8189/udp"
-      - "${MEDIAMTX_RTSP_PORT:-8554}:8554"
-      - "${MEDIAMTX_API_PORT:-9997}:9997"
+      - "${MEDIAMTX_RTSP_BIND:-127.0.0.1}:${MEDIAMTX_RTSP_PORT:-8554}:8554"
+      - "${MEDIAMTX_API_BIND:-127.0.0.1}:${MEDIAMTX_API_PORT:-9997}:9997"
+      - "${MEDIAMTX_SRT_PORT:-8890}:8890/udp"
     environment:
       # Public IP/DNS for ICE host candidates (LAN or VPS). Comma-separated.
       MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:-}
+      # SRT passphrase for cs2/ (and any SRT on this instance). Empty = no encryption (dev).
+      # Not WHIP JWT. If set, MediaMTX requires 10–79 characters.
+      MTX_PATHDEFAULTS_SRTPUBLISHPASSPHRASE: ${MEDIAMTX_SRT_PUBLISH_PASSPHRASE:-}
+      MTX_PATHDEFAULTS_SRTREADPASSPHRASE: ${MEDIAMTX_SRT_READ_PASSPHRASE:-}
     volumes:
       - ../mediamtx/mediamtx.yml:/mediamtx.yml:ro
 

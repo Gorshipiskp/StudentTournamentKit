@@ -4,7 +4,7 @@
 
 Контракт: [`../../CONTRACT.md`](../../CONTRACT.md) · `protocol_version: 1`.
 
-**Статус (0.3.7):** CSS RoundStart/End + bomb FX; GetSnapshot/heartbeat `players[]`; фаза freeze = закупка, иначе live; `round_end.mvp` (EventRoundMvp → NextFrame emit).
+**Статус (0.3.11):** дефьюз 5/10 с + отмена; фраг/урон на карточках.
 
 ---
 
@@ -21,6 +21,7 @@
 | Sequence | `SequenceCounter.cs` | монотонный `sequence` per match |
 | Heartbeat | `HeartbeatService.cs` | периодический `heartbeat` |
 | Commands | `CommandListener.cs` | `POST /v1/commands`; `SetPlayerAllowlist` хранит набор |
+| RCON | `StkBridgePlugin.Rcon.cs` | `stk_matchid` и др. — только консоль dedicated / RCON |
 | Allowlist kick | `PlayerAllowlist.cs` + plugin | connect / apply: кик «нет в составе матча» |
 
 ---
@@ -44,7 +45,7 @@
 
 **Сборка:** target **net8.0** + NuGet `CounterStrikeSharp.API` **1.0.340** (совместимо с SDK 8). На DS стоит CSS **1.0.371** (runtime net10) — плагин грузится через `RollForward`. NuGet 1.0.371 требует net10 SDK — не поднимаем без решения TL.
 
-**После деплоя:** рестарт dedicated → в логе `Registered CSS handlers: EventRoundStart, EventRoundEnd` и `STK.Bridge loading… version=0.2.0`.
+**После деплоя:** рестарт dedicated → в логе `Registered CSS handlers` и `STK.Bridge loading… version=0.3.11`. Смена матча без рестарта: `stk_matchid`. Скопировать новую DLL — иначе нет отмены дефьюза и живого урона.
 
 **P2 alt (не использован):** MatchZy `matchzy_remote_log_url` → адаптер в Bridge.
 
@@ -68,10 +69,52 @@ dotnet build -c Release
 
 ---
 
+## Команды консоли / RCON
+
+Только **окно dedicated** или **RCON**. В чат и в консоль игрока не работают (`SERVER_ONLY`, имена `stk_` без префикса `css_`, чтобы не было `!команда`).
+
+Секрет webhook этими командами **не** печатается и **не** задаётся.
+
+В консоли сервера:
+
+```text
+stk_help
+stk_matchid m_live_cs2
+```
+
+С RCON (пароль — ваш `rcon_password` на DS, не в git):
+
+```text
+rcon stk_status
+rcon stk_matchid m_new
+```
+
+| Команда | Что делает |
+|---------|------------|
+| `stk_help` | Список команд |
+| `stk_status` | Матч, сервер, sequence, вайтлист, карта/счёт |
+| `stk_matchid` | Показать текущий MatchId |
+| `stk_matchid <id>` | Сменить матч **на ходу**, записать в `config.json`, **сбросить sequence** (новый матч на Platform). Рестарт DS не нужен |
+| `stk_serverid` / `stk_serverid <id>` | То же для ServerId (sequence не трогает) |
+| `stk_reload` | Перечитать `config.json` (URL, секрет, матч). Порт HTTP-команд Bridge меняется только с рестартом процесса |
+| `stk_heartbeat` | Сразу отправить heartbeat на Platform |
+| `stk_allowlist` | Показать SteamID в составе |
+| `stk_allowlist_add <steamid64>` | Добавить в состав и включить кик чужих |
+| `stk_allowlist_remove <steamid64>` | Убрать из состава |
+| `stk_allowlist_open` | Выключить кик (открытый сервер) |
+| `stk_allowlist_clear` | Очистить состав и выключить кик |
+| `stk_allowlist_kick` | Кикнуть кто уже зашёл, но не в составе |
+
+Смена матча: сначала `assign-server` / `start-live` на Platform, потом `stk_matchid` на DS. Иначе события уйдут в несуществующий матч.
+
+Id: латиница, цифры, `_`, `-`, до 64 символов (как `m_live` и UUID).
+
+---
+
 ## BUILD (owner Windows DS)
 
 ```text
-Status: builds OK with .NET SDK 8.0.424 (2026-08-12); plugin 0.2.0 deployed to LOCAL-CS2
+Status: plugin 0.3.11; defuse 5/10 + abort; buy + damage + death → overlay
 Install (full stack): scripts/install-local-cs2-plugins.ps1
 Bridge-only: dotnet build -c Release → copy DLL/deps/pdb (сохранить config.json)
 ```

@@ -13,17 +13,19 @@
     onlogout,
     children,
     footer = undefined,
+    hint = null,
   }: {
     title: string;
     subtitle?: string | null;
     tournamentName?: string | null;
     tournamentId?: string | null;
-    current?: 'list' | 'teams' | 'bracket' | 'branding' | null;
+    current?: 'list' | 'teams' | 'bracket' | 'branding' | 'env' | 'status' | null;
     showLogout?: boolean;
     loading?: boolean;
     onlogout?: () => void;
     children: Snippet;
     footer?: Snippet;
+    hint?: string | null;
   } = $props();
 
   const base = $derived(
@@ -34,11 +36,17 @@
     base
       ? [
           { id: 'list' as const, label: 'Турниры', href: '/admin' },
+          { id: 'status' as const, label: 'Состояние', href: '/admin/status' },
+          { id: 'env' as const, label: 'Настройки', href: '/admin/env' },
           { id: 'teams' as const, label: 'Команды', href: base },
           { id: 'bracket' as const, label: 'Сетка', href: `${base}/bracket` },
           { id: 'branding' as const, label: 'Оформление', href: `${base}/branding` },
         ]
-      : [{ id: 'list' as const, label: 'Турниры', href: '/admin' }],
+      : [
+          { id: 'list' as const, label: 'Турниры', href: '/admin' },
+          { id: 'status' as const, label: 'Состояние', href: '/admin/status' },
+          { id: 'env' as const, label: 'Настройки', href: '/admin/env' },
+        ],
   );
 </script>
 
@@ -82,6 +90,10 @@
           >
         {/if}
       </header>
+
+      {#if hint}
+        <p class="next-hint" role="status">{hint}</p>
+      {/if}
 
       {#if loading}
         <div class="loading-banner" role="status">Загружаем…</div>
@@ -134,6 +146,15 @@
   .sub {
     margin: 0.3rem 0 0;
     font-size: 0.95rem;
+  }
+  .next-hint {
+    margin: -0.35rem 0 1rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-input, var(--bg-elevated));
+    border: 1px solid var(--border);
+    font-size: 0.92rem;
+    line-height: 1.4;
   }
   .logout-mobile {
     flex-shrink: 0;

@@ -126,7 +126,7 @@ Install-Bridge
 
 Write-Host ""
 Write-Host "INSTALL OK" -ForegroundColor Green
-Write-Host "Versions: Metamod git1410 | CSS 1.0.371 | MatchZy 0.8.15 | STK.Bridge local build"
+Write-Host "Versions: Metamod git1410 | CSS 1.0.371 | MatchZy 0.8.15 | STK.Bridge 0.3.11 local build"
 Write-Host ""
 Write-Host "Next:"
 Write-Host "  1) Restart server: start-dedicated-competitive.bat"
@@ -134,4 +134,4 @@ Write-Host "  2) Console: meta list"
 Write-Host "  3) Edit STK.Bridge config.json WebhookSecret to match .env CS2_WEBHOOK_SECRET"
 Write-Host "  4) Platform API up - register game-server - see infra/game-server/README.md"
 Write-Host ""
-Write-Host "Note: STK.Bridge MatchZy hooks are partial - see TZ002."
+Write-Host "Note: copy STK.Bridge.dll after each rebuild (0.3.11). DS must restart to load a new DLL."

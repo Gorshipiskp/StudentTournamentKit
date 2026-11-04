@@ -17,4 +17,7 @@ def sign_body(secret: str, raw_body: bytes) -> str:
 
 def verify_signature(secret: str, raw_body: bytes, header_value: str) -> bool:
     expected = sign_body(secret, raw_body)
-    return hmac.compare_digest(expected, header_value.strip())
+    got = header_value.strip()
+    if len(got) != len(expected):
+        return False
+    return hmac.compare_digest(expected, got)

@@ -43,7 +43,11 @@ def update_tournament(
             )
         tournament.format = fmt
     if settings is not None:
-        tournament.settings_json = dict(settings)
+        nxt = dict(settings)
+        # Staff Steam IDs are edited on the match door, not in this settings form.
+        if "staff" not in nxt and isinstance(tournament.settings_json.get("staff"), list):
+            nxt["staff"] = list(tournament.settings_json["staff"])
+        tournament.settings_json = nxt
 
     uow.tournaments.save(tournament)
     uow.outbox.add(

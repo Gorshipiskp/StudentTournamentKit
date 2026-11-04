@@ -76,6 +76,7 @@ Every WS frame and `GET /api/v1/matches/{matchId}/overlay` body:
 | `data.auto_mvp` | Default `true`. Director may set `false`; next `round_end` then omits mvp fields. `hide_mvp` strips current mvp chrome only. |
 | `data.player_cards` | Optional. `mode`: `hidden` \| `auto` \| `always` (default `auto`). Slots `team_a` / `team_b` after Steam stitch. Auto: strip only in `buy`/`freeze`. Hidden wins. Missing field = hide strip. Empty slots = do not paint five fake zeros. |
 | `data.scene` | Layout key from production **desired** scene (director). |
+| `data.overlay_delay_seconds` | Optional 0–8. Same number as `desired.overlay_delay_seconds`. Overlay queues snapshots; scene shutter starts after the delayed apply. Missing = 0. |
 | `data.team_*`.score | From match game view (Fake/CS2), unless temporary manual override. |
 | `data.watermark.visible` | Always `true` — no client flag to hide (F4). |
 | `data.judge.banner` | e.g. `tech_pause` / `review_requested` / `null`. |
@@ -84,9 +85,9 @@ Every WS frame and `GET /api/v1/matches/{matchId}/overlay` body:
 
 | Method | Path | Behavior |
 |--------|------|----------|
-| `GET` | `/api/v1/matches/{matchId}/overlay` | Current snapshot (`version` + `data`). |
-| `WS` | `/ws/overlay/{matchId}` | On connect → full snapshot; on update → full snapshot again. |
-| `POST` | `/api/v1/matches/{matchId}/overlay/override` | Manual override (P5+; stub allowed later). |
+| `GET` | `/api/v1/matches/{matchId}/overlay` | Current snapshot. **Public** — OBS Browser Source. |
+| `WS` | `/ws/overlay/{matchId}` | On connect → full snapshot; on update → full snapshot again. **Public.** |
+| `POST` | `/api/v1/matches/{matchId}/overlay/override` | Manual override. Organizer or director invite. |
 
 Reconnect: client discards local state; applies latest snapshot. Patch protocol is out of v1.
 
@@ -108,6 +109,7 @@ Platform-owned row per match (`production_sessions`). Agent reconciles OBS to **
 | `desired.scene` | `waiting` · `intro` · `teams` · `ingame` · `break` · `winner` |
 | `actual.scene` | same set, or `null` until Agent reports |
 | `desired.stream` | `off` · `on` |
+| `desired.overlay_delay_seconds` | `0`…`8` — same as overlay snapshot. Agent waits `delay × 1000 + 280` ms after a new `desired.scene`, then cuts OBS. Changing delay without a new scene does **not** recut. |
 | `actual.stream` | `off` · `on` · `unknown` |
 | `agent_status` | `disconnected` · `connected` · `degraded` |
 | `obs_status` | `disconnected` · `connected` |
@@ -115,16 +117,24 @@ Platform-owned row per match (`production_sessions`). Agent reconciles OBS to **
 
 ### HTTP (P3+)
 
-| Method | Path | Behavior |
-|--------|------|----------|
-| `GET` | `/api/v1/matches/{id}/production` | desired + actual + agent/obs/broadcast |
-| `PATCH` | `/api/v1/matches/{id}/production` | update `desired.scene` / stream flags |
+| Method | Path | Behavior | Auth |
+|--------|------|----------|------|
+| `GET` | `/api/v1/matches/{id}/overlay` | current snapshot | **public** (OBS Browser Source) |
+| `WS` | `/ws/overlay/{id}` | full snapshot push | **public** (OBS Browser Source) |
+| `GET` | `/api/v1/matches/{id}/production` | desired + actual + agent/obs/broadcast | public read (пульт) |
+| `PATCH` | `/api/v1/matches/{id}/production` | update `desired.scene` / stream flags | organizer **or** director invite (`director.control`) |
+| `POST` | `/api/v1/matches/{id}/overlay/override` | manual score/names/delay | same as PATCH production |
+| `POST` | `/api/v1/matches/{id}/overlay/fx` | lab / smoke FX | same as PATCH production |
+
+Сдвиг оверлея задаётся override оверлея (пульт «Задержка оверлея»), не этим PATCH. GET и `production.desired` копируют то же число.
 
 ### Agent session WS (P3+)
 
 | Method | Path | Auth |
 |--------|------|------|
 | `WS` | `/ws/agent/{matchId}?token=` | `STK_AGENT_TOKEN` (or header `X-STK-Agent-Token`) |
+
+Agent sends `agent.ping` every 20s; Platform replies `agent.pong`. Read idle on the agent is 90s.
 
 On connect → push current `production.desired`. On PATCH desired → outbox → hub push.  
 On reconnect: apply **desired**, do not replay command history (A12).
@@ -138,7 +148,7 @@ Channel (P3–P4): Agent session WS (auth stub token/env). Not the overlay Brows
 | `type` | Direction | Purpose |
 |--------|-----------|---------|
 | `agent.hello` | Agent → Platform | session start; protocol/version |
-| `production.desired` | Platform → Agent | full desired push (scene, stream) |
+| `production.desired` | Platform → Agent | full desired push (scene, stream, overlay_delay_seconds) |
 | `production.actual` | Agent → Platform | observed OBS scene/stream/status |
 | `agent.ping` / `agent.pong` | both | liveness (optional) |
 

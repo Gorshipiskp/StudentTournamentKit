@@ -136,6 +136,7 @@ export function setOrganizerToken(token: string | null): void {
 export type StaffLinks = {
   match_id: string;
   director_url: string;
+  director?: { invite_id: string; token: string; url: string; role: string };
   judge: { invite_id: string; token: string; url: string; role: string };
   commentator: { invite_id: string; token: string; url: string; role: string };
 };

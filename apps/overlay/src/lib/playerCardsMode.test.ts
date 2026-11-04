@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { playerCardsStripVisible } from './playerCardsMode';
+import { parsePlayerCardsMode, playerCardsStripVisible } from './playerCardsMode';
+
+describe('parsePlayerCardsMode', () => {
+  it('defaults unknown to auto', () => {
+    expect(parsePlayerCardsMode('always')).toBe('always');
+    expect(parsePlayerCardsMode('hidden')).toBe('hidden');
+    expect(parsePlayerCardsMode('nope')).toBe('auto');
+    expect(parsePlayerCardsMode(null)).toBe('auto');
+  });
+});
 
 describe('playerCardsStripVisible', () => {
   const slots = { teamACount: 5, teamBCount: 5 };

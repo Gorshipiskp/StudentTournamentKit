@@ -56,3 +56,16 @@ func TestFakeTrackRunBrief(t *testing.T) {
 		t.Fatalf("fake run: %v", err)
 	}
 }
+
+func TestAllowRedialDoesNotHammer(t *testing.T) {
+	now := time.Now()
+	if !allowRedial(time.Time{}, now) {
+		t.Fatal("first failure should redial")
+	}
+	if allowRedial(now, now.Add(time.Second)) {
+		t.Fatal("second failure inside 2s should wait")
+	}
+	if !allowRedial(now, now.Add(2*time.Second)) {
+		t.Fatal("after 2s a new offer is allowed")
+	}
+}

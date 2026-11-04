@@ -78,6 +78,14 @@ def _require_id64(digits: str) -> str:
     return digits
 
 
+def steam_id64_or_none(raw: str | None) -> str | None:
+    """SteamID64 digits, or None if empty/unrecognized (never raises)."""
+    try:
+        return parse_steam_id(raw)
+    except SteamIdParseError:
+        return None
+
+
 _AVATAR_HOST_SUFFIXES = (
     ".steamstatic.com",
     ".akamaihd.net",

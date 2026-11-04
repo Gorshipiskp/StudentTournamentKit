@@ -12,6 +12,7 @@ from app.infrastructure.persistence import models
 from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import get_session_factory, reset_session_factory_cache
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -20,6 +21,9 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_USER", "stk")
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
+    os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -33,9 +37,10 @@ def mysql_ready() -> None:
 
 def test_probe_writes_outbox_and_dispatches(mysql_ready: None) -> None:
     client = TestClient(app)
+    assert client.post("/internal/foundation/probe").status_code == 401
     response = client.post(
         "/internal/foundation/probe",
-        headers={"X-Request-ID": "probe-corr-42"},
+        headers={**organizer_headers(client), "X-Request-ID": "probe-corr-42"},
     )
     assert response.status_code == 200
     body = response.json()

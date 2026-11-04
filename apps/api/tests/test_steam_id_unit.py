@@ -9,6 +9,7 @@ from app.domain.tournament.steam_id import (
     MSG_VANITY,
     SteamIdParseError,
     parse_steam_id,
+    steam_id64_or_none,
 )
 
 ID64 = "76561198000000000"
@@ -18,6 +19,8 @@ def test_empty_is_draft() -> None:
     assert parse_steam_id(None) is None
     assert parse_steam_id("") is None
     assert parse_steam_id("   ") is None
+    assert steam_id64_or_none("not-a-steam-id") is None
+    assert steam_id64_or_none(ID64) == ID64
 
 
 def test_bare_id64() -> None:

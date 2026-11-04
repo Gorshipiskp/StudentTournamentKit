@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@stk/ui-tokens': path.join(root, 'packages/ui-tokens'),
+      '@stk/live-page': path.join(root, 'packages/live-page/livePage.ts'),
     },
   },
   server: {

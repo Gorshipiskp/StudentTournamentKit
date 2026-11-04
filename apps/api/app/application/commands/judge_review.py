@@ -6,6 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.application.commands.issue_match_command import issue_match_command
+from app.application.commands.server_hold import hold_losing_side
 from app.application.commands.rebuild_overlay import rebuild_overlay_snapshot
 from app.application.commands.write_audit import write_audit
 from app.application.unit_of_work import UnitOfWork
@@ -189,7 +190,16 @@ def resolve_review(
             correlation_id=correlation_id,
         )
         _notify_review(uow, match, JUDGE_REVIEW_RESOLVED)
+        hold_losing_side(
+            uow,
+            match_id=match.id,
+            side=losing_team,
+            correlation_id=correlation_id,
+            transport=transport,
+            commit=False,
+        )
         uow.commit()
+        match = _require_match(uow, match_id)
 
     return {
         "match": match.to_public_dict(),

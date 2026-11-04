@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 
 from app.application.commands.create_match import create_match
-from app.application.commands.rebuild_overlay import get_overlay_message
+from app.application.commands.rebuild_overlay import (
+    apply_overlay_override,
+    get_overlay_message,
+)
 from app.application.commands.update_production import (
     ProductionConflict,
     apply_agent_actual,
@@ -84,8 +87,47 @@ def test_fake_agent_receives_desired_after_patch() -> None:
         pushed = await asyncio.wait_for(queue.get(), timeout=1.0)
         assert pushed["type"] == TYPE_PRODUCTION_DESIRED
         assert pushed["desired"]["scene"] == "ingame"
+        assert pushed["desired"]["overlay_delay_seconds"] == 0.0
 
     asyncio.run(_run())
+
+
+def test_desired_includes_overlay_delay_from_snapshot() -> None:
+    uow = InMemoryUnitOfWork()
+    create_match(uow, match_id="m_delay_des", game_server_id="srv")
+    apply_overlay_override(
+        uow, match_id="m_delay_des", patch={"overlay_delay_seconds": 2.5}
+    )
+    pub = patch_production(uow, match_id="m_delay_des", desired_scene="ingame")
+    assert pub["desired"]["overlay_delay_seconds"] == 2.5
+    assert get_production(uow, match_id="m_delay_des")["desired"]["overlay_delay_seconds"] == 2.5
+
+    msgs = [
+        m
+        for m in uow.outbox.items.values()
+        if m.event_type == PRODUCTION_DESIRED_CHANGED
+    ]
+    assert msgs
+    payload = msgs[-1].payload["message"]
+    assert payload["desired"]["overlay_delay_seconds"] == 2.5
+    assert payload["desired"]["scene"] == "ingame"
+
+
+def test_overlay_delay_patch_does_not_push_desired() -> None:
+    uow = InMemoryUnitOfWork()
+    create_match(uow, match_id="m_delay_only", game_server_id="srv")
+    before = [
+        m.id for m in uow.outbox.items.values() if m.event_type == PRODUCTION_DESIRED_CHANGED
+    ]
+    apply_overlay_override(
+        uow, match_id="m_delay_only", patch={"overlay_delay_seconds": 2.5}
+    )
+    after = [
+        m.id for m in uow.outbox.items.values() if m.event_type == PRODUCTION_DESIRED_CHANGED
+    ]
+    assert after == before
+    assert get_production(uow, match_id="m_delay_only")["desired"]["overlay_delay_seconds"] == 2.5
+    assert get_production(uow, match_id="m_delay_only")["desired"]["scene"] == "waiting"
 
 
 def test_apply_agent_actual_updates_session() -> None:

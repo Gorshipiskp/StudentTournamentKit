@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { OverlayData } from '../snapshot';
   import BrandMark from './BrandMark.svelte';
+  import SeriesChrome from './SeriesChrome.svelte';
 
   let { data }: { data: OverlayData } = $props();
 </script>
@@ -27,6 +28,7 @@
     {#if data.map}
       <p class="ov-meta">Карта · {data.map}</p>
     {/if}
+    <SeriesChrome {data} mode="large" />
   </div>
 </section>
 

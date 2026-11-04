@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from app.infrastructure.security.constant_time import secrets_equal
 
 DEFAULT_DEV_TOKEN = "dev_agent_token_change_me"
 
@@ -13,6 +14,4 @@ def resolve_agent_token() -> str:
 
 
 def verify_agent_token(provided: str | None) -> bool:
-    if not provided:
-        return False
-    return provided == resolve_agent_token()
+    return secrets_equal(provided, resolve_agent_token())

@@ -152,3 +152,67 @@ def test_heartbeat_players_refresh_overlay_money() -> None:
     assert overlay is not None
     assert overlay["data"]["player_cards"]["team_a"][0]["money"] == 2700
     assert overlay["data"]["player_cards"]["team_a"][0]["nickname"] == "alpha1"
+
+
+def test_heartbeat_buy_updates_weapon_and_money() -> None:
+    uow = InMemoryUnitOfWork()
+    create_game_server(uow, server_id="srv_buy", endpoint_url="http://x")
+    match = create_match(
+        uow,
+        match_id="m_buy",
+        game_server_id="srv_buy",
+        game_endpoint_url="http://x",
+        webhook_secret="s",
+    )
+    pawn = _pawn(SID, "Ash", side="team_b", money=4750)
+    pawn["weapon"] = "glock"
+    pawn["nades"] = ["he", "smoke"]
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=1,
+        server_id="srv_buy",
+        match_id="m_buy",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.9", "protocol_version": "1", "players": [pawn]},
+    )
+    v1 = get_overlay_message(uow, match.id)["version"]
+    bought = {**pawn, "money": 2050, "weapon": "ak47", "nades": ["he", "smoke", "flash"]}
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=2,
+        server_id="srv_buy",
+        match_id="m_buy",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.9", "protocol_version": "1", "players": [bought]},
+    )
+    overlay = get_overlay_message(uow, match.id)
+    card = overlay["data"]["player_cards"]["team_b"][0]
+    assert overlay["version"] == v1 + 1
+    assert card["money"] == 2050
+    assert card["weapon"] == "ak47"
+    assert "flash" in card["nades"]
+
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=3,
+        server_id="srv_buy",
+        match_id="m_buy",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.9", "protocol_version": "1", "players": [bought]},
+    )
+    assert get_overlay_message(uow, match.id)["version"] == overlay["version"]
+
+
+def test_apply_live_players_detects_loadout_change() -> None:
+    match = Match(id="m1", tournament_id="t1")
+    first = _pawn(SID, "Ash", side="team_b", money=4750)
+    first["weapon"] = "glock"
+    assert apply_live_players(match, [first]) is True
+    assert apply_live_players(match, [first]) is False
+    bought = {**first, "money": 2050, "weapon": "ak47"}
+    assert apply_live_players(match, [bought]) is True
+    assert match.live_players[0]["weapon"] == "ak47"
+    assert match.live_players[0]["money"] == 2050

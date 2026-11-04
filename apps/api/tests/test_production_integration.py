@@ -12,6 +12,7 @@ from app.infrastructure.persistence.db import check_database, reset_engine_cache
 from app.infrastructure.persistence.session import reset_session_factory_cache
 from app.infrastructure.realtime.agent_auth import DEFAULT_DEV_TOKEN
 from app.main import app
+from tests.http_auth import organizer_headers
 
 
 def _configure_host_mysql() -> None:
@@ -20,6 +21,9 @@ def _configure_host_mysql() -> None:
     os.environ.setdefault("MYSQL_USER", "stk")
     os.environ.setdefault("MYSQL_PASSWORD", "changeme_stk_dev")
     os.environ.setdefault("MYSQL_DATABASE", "stk")
+    os.environ.setdefault("STK_SESSION_SECRET", "dev_session_secret_change_me")
+    os.environ.setdefault("STK_ORGANIZER_USERNAME", "organizer")
+    os.environ.setdefault("STK_ORGANIZER_PASSWORD", "changeme_organizer")
     reset_engine_cache()
     reset_session_factory_cache()
 
@@ -40,6 +44,7 @@ def test_patch_production_and_fake_agent_ws(client: TestClient) -> None:
     match_id = f"m_prod_{uuid4().hex[:10]}"
     created = client.post(
         "/api/v1/matches",
+        headers=organizer_headers(client),
         json={"match_id": match_id, "game_server_id": "srv_prod"},
     )
     assert created.status_code == 200, created.text
@@ -47,6 +52,13 @@ def test_patch_production_and_fake_agent_ws(client: TestClient) -> None:
     got = client.get(f"/api/v1/matches/{match_id}/production")
     assert got.status_code == 200
     assert got.json()["desired"]["scene"] == "waiting"
+    assert (
+        client.patch(
+            f"/api/v1/matches/{match_id}/production",
+            json={"desired_scene": "intro"},
+        ).status_code
+        == 401
+    )
 
     # Fake agent connects before PATCH so it receives push
     with client.websocket_connect(
@@ -58,6 +70,7 @@ def test_patch_production_and_fake_agent_ws(client: TestClient) -> None:
 
         patched = client.patch(
             f"/api/v1/matches/{match_id}/production",
+            headers=organizer_headers(client),
             json={"desired_scene": "intro"},
         )
         assert patched.status_code == 200, patched.text
@@ -91,7 +104,11 @@ def test_patch_production_and_fake_agent_ws(client: TestClient) -> None:
 
 def test_agent_ws_rejects_bad_token(client: TestClient) -> None:
     match_id = f"m_tok_{uuid4().hex[:8]}"
-    client.post("/api/v1/matches", json={"match_id": match_id})
+    client.post(
+        "/api/v1/matches",
+        headers=organizer_headers(client),
+        json={"match_id": match_id},
+    )
     with pytest.raises(Exception):
         with client.websocket_connect(f"/ws/agent/{match_id}?token=wrong"):
             pass

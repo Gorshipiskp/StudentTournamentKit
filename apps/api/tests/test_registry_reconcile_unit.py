@@ -167,3 +167,126 @@ def test_heartbeat_updates_server_last_heartbeat() -> None:
     assert server.last_heartbeat is not None
     assert server.bridge_version == "fake-cs2/0.1.0"
     assert server.protocol_version == "1"
+
+
+def test_heartbeat_version_change_resends_allowlist() -> None:
+    uow = InMemoryUnitOfWork()
+    create_game_server(uow, server_id="srv_hb2", endpoint_url="http://x")
+    create_match(
+        uow,
+        match_id="m_hb2",
+        game_server_id="srv_hb2",
+        game_endpoint_url="http://127.0.0.1:27099",
+    )
+    server = uow.game_servers.get("srv_hb2")
+    assert server is not None
+    server.bridge_version = "0.3.12"
+    uow.game_servers.save(server)
+    match = uow.matches.get("m_hb2")
+    assert match is not None
+    match.allowlist_extra = [{"steam_id": "76561198000000001", "label": "гость"}]
+    uow.matches.save(match)
+    uow.commit()
+
+    class Transport:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def send(self, **kwargs: Any) -> CommandAck:
+            self.calls.append(kwargs)
+            return CommandAck(http_status=200, ack_status="confirmed", error=None, result={})
+
+    transport = Transport()
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=1,
+        server_id="srv_hb2",
+        match_id="m_hb2",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.13", "protocol_version": "1"},
+        transport=transport,
+    )
+    assert transport.calls
+    assert transport.calls[0]["command_type"] == "SetPlayerAllowlist"
+    assert transport.calls[0]["payload"]["steam_ids"] == ["76561198000000001"]
+    server = uow.game_servers.get("srv_hb2")
+    assert server is not None
+    assert server.bridge_version == "0.3.13"
+
+
+def test_heartbeat_version_change_does_not_send_an_empty_list() -> None:
+    uow = InMemoryUnitOfWork()
+    create_game_server(uow, server_id="srv_hb_empty", endpoint_url="http://x")
+    create_match(
+        uow,
+        match_id="m_hb_empty",
+        game_server_id="srv_hb_empty",
+        game_endpoint_url="http://127.0.0.1:27099",
+    )
+    server = uow.game_servers.get("srv_hb_empty")
+    assert server is not None
+    server.bridge_version = "0.3.12"
+    uow.game_servers.save(server)
+    uow.commit()
+
+    class Transport:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def send(self, **kwargs: Any) -> CommandAck:
+            self.calls.append(kwargs)
+            return CommandAck(http_status=200, ack_status="confirmed", error=None, result={})
+
+    transport = Transport()
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=1,
+        server_id="srv_hb_empty",
+        match_id="m_hb_empty",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.13", "protocol_version": "1"},
+        transport=transport,
+    )
+    assert transport.calls == []
+    saved = uow.game_servers.get("srv_hb_empty")
+    assert saved is not None
+    assert saved.bridge_version == "0.3.13"
+
+
+def test_heartbeat_keeps_old_version_when_allowlist_is_not_confirmed() -> None:
+    uow = InMemoryUnitOfWork()
+    create_game_server(uow, server_id="srv_hb3", endpoint_url="http://x")
+    create_match(
+        uow,
+        match_id="m_hb3",
+        game_server_id="srv_hb3",
+        game_endpoint_url="http://127.0.0.1:27099",
+    )
+    server = uow.game_servers.get("srv_hb3")
+    assert server is not None
+    server.bridge_version = "0.3.12"
+    uow.game_servers.save(server)
+    match = uow.matches.get("m_hb3")
+    assert match is not None
+    match.allowlist_extra = [{"steam_id": "76561198000000001", "label": "гость"}]
+    uow.matches.save(match)
+
+    class Transport:
+        def send(self, **kwargs: Any) -> CommandAck:
+            return CommandAck(http_status=200, ack_status="failed", error="no", result={})
+
+    ingest_cs2_event(
+        uow,
+        event_id=str(uuid4()),
+        sequence=1,
+        server_id="srv_hb3",
+        match_id="m_hb3",
+        event_type="heartbeat",
+        payload={"bridge_version": "0.3.13", "protocol_version": "1"},
+        transport=Transport(),
+    )
+    server = uow.game_servers.get("srv_hb3")
+    assert server is not None
+    assert server.bridge_version == "0.3.12"

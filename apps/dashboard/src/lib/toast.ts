@@ -42,21 +42,49 @@ export function toastErr(text: string) {
 }
 
 export function humanApiError(raw: string): string {
-  const brace = raw.indexOf('{');
+  const t = (raw || '').trim();
+  if (!t) return 'Что-то пошло не так. Обновите страницу.';
+
+  if (/failed to fetch|networkerror|load failed|err_connection|econnrefused|network request failed/i.test(t)) {
+    return 'Нет связи с сервером. Проверьте, что платформа запущена, и обновите страницу.';
+  }
+
+  const brace = t.indexOf('{');
   if (brace >= 0) {
     try {
-      const j = JSON.parse(raw.slice(brace));
-      if (typeof j.detail === 'string' && j.detail) return j.detail;
+      const j = JSON.parse(t.slice(brace));
+      if (typeof j.detail === 'string' && j.detail) {
+        if (/[а-яё]/i.test(j.detail)) return j.detail;
+      }
       if (Array.isArray(j.detail)) {
-        return j.detail.map((d: { msg?: string }) => d.msg || String(d)).join('; ');
+        const joined = j.detail.map((d: { msg?: string }) => d.msg || String(d)).join('; ');
+        if (joined && /[а-яё]/i.test(joined)) return joined;
       }
     } catch {
       /* ignore */
     }
   }
-  if (raw.startsWith('401')) return 'Неверный логин или пароль, либо сессия истекла.';
-  if (raw.startsWith('404')) return 'Не найдено. Обновите страницу.';
-  if (raw.startsWith('403')) return 'Недостаточно прав для этого действия.';
-  if (raw.startsWith('409')) return 'Конфликт данных — обновите страницу и попробуйте снова.';
-  return raw.length > 180 ? raw.slice(0, 180) + '…' : raw;
+
+  if (t.startsWith('401') || /unauthorized/i.test(t)) {
+    if (/missing Authorization|invalid session|invite revoked/i.test(t)) {
+      return 'Нет доступа. Откройте ссылку от организатора или войдите в админку.';
+    }
+    return 'Неверный логин или пароль, либо сессия истекла.';
+  }
+  if (t.startsWith('403') || /forbidden/i.test(t)) {
+    return 'Недостаточно прав для этого действия.';
+  }
+  if (t.startsWith('404')) return 'Не найдено. Обновите страницу.';
+  if (t.startsWith('409') || /conflict/i.test(t)) {
+    return 'Состояние изменилось. Обновите страницу и попробуйте снова.';
+  }
+  if (/^429\b|too many/i.test(t)) {
+    return 'Слишком много запросов. Подождите и попробуйте снова.';
+  }
+  if (/^5\d\d\b|internal server|bad gateway|service unavailable/i.test(t)) {
+    return 'Сервер не ответил. Подождите минуту и обновите страницу.';
+  }
+  if (/[а-яё]/i.test(t) && t.length <= 180) return t;
+  if (t.length > 180) return t.slice(0, 180) + '…';
+  return 'Что-то пошло не так. Обновите страницу.';
 }

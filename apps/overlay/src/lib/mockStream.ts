@@ -28,7 +28,7 @@ export function createMockWatchStream(): MockStreamHandle {
     ctx.fillText('STK mock эфир', 48, 120);
     ctx.font = '28px Segoe UI, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.fillText('Нет Agent publisher — mock=1', 48, 170);
+    ctx.fillText('Учебная картинка — живого эфира нет', 48, 170);
     ctx.fillText(new Date().toLocaleTimeString('ru-RU'), 48, 220);
     raf = requestAnimationFrame(draw);
   };

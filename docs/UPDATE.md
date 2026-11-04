@@ -8,22 +8,27 @@
 
 ---
 
-## Когда что поднимать (Compose profiles)
+## Когда что поднимать (Compose)
 
-| Profile | Сервис | Нужен когда |
-|---------|--------|-------------|
-| *(без profile)* | mysql · api · nginx | Локальный Compose-стек (офлайн / CI без облака) |
-| `webrtc` | coturn | Legacy Fake P2P `/watch?media=fake` с TURN; People Slice |
-| `whip` | mediamtx | **Канон комментаторов:** OBS WHIP → `/watch` WHEP |
+| Файл / profile | Сервис | Нужен когда |
+|----------------|--------|-------------|
+| `docker-compose.yml` без profile | mysql · api · nginx | Локальный стек (офлайн / CI без облака) |
+| `docker-compose.yml` + profile `webrtc` | coturn | Legacy Fake P2P `/watch?media=fake` с TURN |
+| `docker-compose.yml` + profile `whip` | mediamtx | Дев: OBS WHIP → `/watch` WHEP |
+| `docker-compose.yml` + `docker-compose.broadcast.yml` | api · nginx · mediamtx (**без** mysql) | **Бой VPS-A:** Timeweb MySQL, MediaMTX сразу |
 
 Fake primary (день матча без живого видео) — MediaMTX и coturn **не обязательны**.  
-Live комментаторы — только `whip` (+ переменные MediaMTX в `.env`).
+Live комментаторы на ноутбуке — дев: `--profile whip`.  
+Выездной эфир (два VPS): overlay боя, не profile `whip`. Канон: [TOURNAMENT-BROADCAST.md](TOURNAMENT-BROADCAST.md) §7.
 
 ```powershell
-# из корня репо
+# из корня репо — дев / CI
 docker compose --env-file .env -f infra/platform/docker-compose.yml up -d
 docker compose --env-file .env -f infra/platform/docker-compose.yml --profile webrtc up -d
 docker compose --env-file .env -f infra/platform/docker-compose.yml --profile whip up -d mediamtx
+
+# бой VPS-A (MYSQL_HOST в .env = Timeweb, не mysql)
+docker compose --env-file .env -f infra/platform/docker-compose.yml -f infra/platform/docker-compose.broadcast.yml up -d
 ```
 
 Подробнее: [infra/platform/README](../infra/platform/README.md) · [infra/mediamtx/README](../mediamtx/README.md).
@@ -51,11 +56,12 @@ docker compose --env-file .env -f infra/platform/docker-compose.yml --profile wh
    Скрипты: `.\scripts\dev-remote.ps1` (migrate по умолчанию) · `.\scripts\alpha-dry-run.ps1 -Migrate` · `live-cs2-local.ps1` (тоже migrate, есть `-SkipMigrate`).
 5. **Compose (*)** — если нужен локальный mysql/nginx или профили:
    - default / `webrtc` / `whip` — см. таблицу выше  
-   - При remote MySQL у владельца **не** поднимай контейнер `api` из Compose (API с хоста) — [platform README](../infra/platform/README.md).
+   - При remote MySQL у владельца **не** поднимай контейнер `api` из дев-Compose (API с хоста) — [platform README](../infra/platform/README.md).
+   - Бой VPS-A: оба yaml (overlay), `MYSQL_HOST` ≠ `mysql`
 6. **Запусти снова:**
    - API: uvicorn или `.\scripts\dev-remote.ps1`
    - Agent: тот же матч / токен; Fake → `--fake-obs`; live сцены → без fake; **не** `--live-webrtc` для канона WHIP
-   - MediaMTX (*) если комментаторы WHIP: `--profile whip`
+   - MediaMTX (*) если комментаторы WHIP на дев-стенде: `--profile whip`. Бой: overlay, не profile.
 7. **Проверка:**
    - `http://127.0.0.1:8000/health`
    - `http://127.0.0.1:8000/ready` (БД)
@@ -82,7 +88,7 @@ docker compose --env-file .env -f infra/platform/docker-compose.yml --profile wh
 | API падает на старте / pytest про БД | `alembic upgrade head` на ту же БД, что в `.env` |
 | `/watch` WHIP «не стримит» после pull | Поднят ли `mediamtx`? Актуален ли `MEDIAMTX_*` в `.env`? |
 | Agent не коннектится | Тот же `STK_AGENT_TOKEN` / match id, что в Platform |
-| Compose «не видит» mediamtx | Нужен `--profile whip` |
+| Compose «не видит» mediamtx | Дев: `--profile whip`. Бой: overlay `docker-compose.broadcast.yml` |
 
 Сбои в день матча (не про обновление кода): [PRODUCTION-RECOVERY.md](PRODUCTION-RECOVERY.md).
 

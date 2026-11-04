@@ -43,6 +43,8 @@ class ScriptedTransport:
             return CommandAck(200, "confirmed", None, {"paused": True})
         if ctype == "ResumeMatch":
             return CommandAck(200, "confirmed", None, {"paused": False})
+        if ctype == "MoveToSpectator":
+            return CommandAck(200, "confirmed", None, {"applied": True})
         if ctype == "ForfeitMatch":
             return CommandAck(
                 200,
@@ -135,6 +137,12 @@ def test_forfeit_path() -> None:
     uow.commit()
     m = uow.matches.get("m_ff")
     assert m is not None and m.review_status == REVIEW_PAUSED
+    m.live_players = [
+        {"name": "Проигравший", "steam_id": "76561198000000003", "side": "team_b"},
+        {"name": "Бот", "steam_id": None, "side": "team_b"},
+        {"name": "Второй", "steam_id": "76561198000000004", "side": "team_a"},
+    ]
+    uow.matches.save(m)
     out = resolve_review(
         uow,
         match_id="m_ff",
@@ -146,6 +154,8 @@ def test_forfeit_path() -> None:
     assert out["match"]["review_status"] == REVIEW_RESOLVED
     assert out["match"]["review_resolution"] == RESOLUTION_FORFEIT
     assert out["match"]["status"] == "forfeited"
+    specs = [c for c in transport.calls if c["command_type"] == "MoveToSpectator"]
+    assert specs[-1]["payload"]["steam_ids"] == ["76561198000000003"]
 
 
 def test_stale_resolve_on_completed_and_version_race() -> None:

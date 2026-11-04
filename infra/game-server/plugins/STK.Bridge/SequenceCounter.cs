@@ -56,7 +56,9 @@ public sealed class SequenceCounter
             var dir = Path.GetDirectoryName(_persistPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
-            File.WriteAllText(_persistPath, value.ToString());
+            var tmp = _persistPath + ".tmp";
+            File.WriteAllText(tmp, value.ToString());
+            File.Move(tmp, _persistPath, overwrite: true);
         }
         catch
         {

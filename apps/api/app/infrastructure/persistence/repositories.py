@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,10 +42,61 @@ def _extras_from_json(raw: object) -> list[dict[str, str]]:
     return out
 
 
+def _door_from_json(raw: object) -> list[str] | None:
+    if not isinstance(raw, list) or len(raw) != 2:
+        return None
+    ids = [str(item).strip() for item in raw]
+    if not ids[0] or not ids[1] or ids[0] == ids[1]:
+        return None
+    return ids
+
+
+def _kicked_from_json(raw: object) -> list[str]:
+    if not isinstance(raw, dict):
+        return []
+    rows = raw.get("kicked")
+    if not isinstance(rows, list):
+        return []
+    from app.domain.tournament.steam_id import steam_id64_or_none
+
+    out: list[str] = []
+    for item in rows:
+        sid = steam_id64_or_none(str(item)) if item is not None else None
+        if sid and sid not in out:
+            out.append(sid)
+    return out
+
+
+def _slot_from_json(raw: object) -> tuple[int | None, list[str] | None]:
+    if not isinstance(raw, dict):
+        return None, None
+    duel = raw.get("duel")
+    duel_n = duel if isinstance(duel, int) and duel in {1, 2, 3} else None
+    players = raw.get("player_ids")
+    if not isinstance(players, list) or len(players) != 2:
+        return duel_n, None
+    ids = [str(item).strip() for item in players]
+    if not ids[0] or not ids[1] or ids[0] == ids[1]:
+        return duel_n, None
+    return duel_n, ids
+
+
 def _status_from_json(raw: object) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     return dict(raw)
+
+
+def _series_from_json(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not raw:
+        return None
+    return raw
+
+
+def _series_for_row(series: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(series, dict) or not series:
+        return None
+    return copy.deepcopy(series)
 
 
 def _players_from_json(raw: object) -> list[dict[str, Any]]:
@@ -74,8 +126,13 @@ def _match_from_row(row: models.Match) -> Match:
         webhook_secret=row.webhook_secret,
         game_endpoint_url=row.game_endpoint_url,
         allowlist_extra=_extras_from_json(row.allowlist_extra_json),
+        door_teams=_door_from_json(getattr(row, "door_teams_json", None)),
+        door_duel=_slot_from_json(getattr(row, "door_slot_json", None))[0],
+        door_pair=_slot_from_json(getattr(row, "door_slot_json", None))[1],
+        kicked_steam_ids=_kicked_from_json(getattr(row, "door_slot_json", None)),
         allowlist_status=_status_from_json(row.allowlist_status_json),
         live_players=_players_from_json(getattr(row, "live_players_json", None)),
+        series=_series_from_json(getattr(row, "series_json", None)),
     )
 
 
@@ -98,8 +155,18 @@ def _write_match_row(row: models.Match, match: Match) -> None:
     row.webhook_secret = match.webhook_secret
     row.game_endpoint_url = match.game_endpoint_url
     row.allowlist_extra_json = list(match.allowlist_extra or [])
+    row.door_teams_json = list(match.door_teams) if match.door_teams else None
+    slot: dict[str, Any] = {}
+    if match.door_duel in {1, 2, 3}:
+        slot["duel"] = match.door_duel
+    if match.door_pair:
+        slot["player_ids"] = list(match.door_pair)
+    if match.kicked_steam_ids:
+        slot["kicked"] = list(match.kicked_steam_ids)
+    row.door_slot_json = slot or None
     row.allowlist_status_json = dict(match.allowlist_status) if match.allowlist_status else None
     row.live_players_json = list(match.live_players or [])
+    row.series_json = _series_for_row(match.series)
 
 
 def _tournament_from_row(row: models.Tournament) -> Tournament:
@@ -459,6 +526,16 @@ class SqlAlchemyMatchRepository:
             raise KeyError(f"match not found: {match.id}")
         _write_match_row(row, match)
 
+    def list_active(self, *, limit: int = 20) -> list[Match]:
+        from app.domain.match.entities import MATCH_ACTIVE_STATUSES
+
+        rows = self._session.scalars(
+            select(models.Match)
+            .where(models.Match.status.in_(MATCH_ACTIVE_STATUSES))
+            .limit(limit)
+        ).all()
+        return [_match_from_row(row) for row in rows]
+
 
 class SqlAlchemyGameEventRepository:
     def __init__(self, session: Session) -> None:
@@ -489,6 +566,23 @@ class SqlAlchemyGameEventRepository:
         )
 
 
+def _command_from_row(row: models.GameCommand) -> GameCommand:
+    return GameCommand(
+        command_id=row.command_id,
+        match_id=row.match_id,
+        command_type=row.command_type,
+        status=row.status,
+        payload=dict(row.payload) if row.payload else None,
+        ack_status=row.ack_status,
+        ack_error=row.ack_error,
+        ack_result=dict(row.ack_result) if row.ack_result else None,
+        correlation_id=row.correlation_id,
+        created_at=row.created_at,
+        sent_at=row.sent_at,
+        ack_at=row.ack_at,
+    )
+
+
 class SqlAlchemyGameCommandRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -497,20 +591,13 @@ class SqlAlchemyGameCommandRepository:
         row = self._session.get(models.GameCommand, command_id)
         if row is None:
             return None
-        return GameCommand(
-            command_id=row.command_id,
-            match_id=row.match_id,
-            command_type=row.command_type,
-            status=row.status,
-            payload=dict(row.payload) if row.payload else None,
-            ack_status=row.ack_status,
-            ack_error=row.ack_error,
-            ack_result=dict(row.ack_result) if row.ack_result else None,
-            correlation_id=row.correlation_id,
-            created_at=row.created_at,
-            sent_at=row.sent_at,
-            ack_at=row.ack_at,
-        )
+        return _command_from_row(row)
+
+    def list_for_match(self, match_id: str) -> list[GameCommand]:
+        rows = self._session.scalars(
+            select(models.GameCommand).where(models.GameCommand.match_id == match_id)
+        ).all()
+        return [_command_from_row(row) for row in rows]
 
     def add(self, command: GameCommand) -> None:
         self._session.add(
@@ -740,6 +827,7 @@ class SqlAlchemyOutboxRepository:
                 aggregate_id=message.aggregate_id,
                 payload=message.payload,
                 correlation_id=message.correlation_id,
+                attempts=message.attempts,
             )
         )
 
@@ -760,9 +848,16 @@ class SqlAlchemyOutboxRepository:
                 correlation_id=row.correlation_id,
                 created_at=row.created_at,
                 processed_at=row.processed_at,
+                attempts=int(row.attempts or 0),
             )
             for row in rows
         ]
+
+    def record_attempt(self, message_id: str, attempts: int) -> None:
+        row = self._session.get(models.EventOutbox, message_id)
+        if row is None or row.processed_at is not None:
+            return
+        row.attempts = attempts
 
     def mark_processed(self, message_id: str, *, when: datetime | None = None) -> None:
         row = self._session.get(models.EventOutbox, message_id)

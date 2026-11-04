@@ -3,22 +3,43 @@
   import {
     isAdminBracketPath,
     isAdminBrandingPath,
+    isAdminDiagnosticsPath,
+    isAdminEnvPath,
     isAdminPath,
     resolveAdminTournamentId,
     resolveMatchId,
   } from './lib/api';
   import AdminPage from './lib/AdminPage.svelte';
+  import AdminDiagnosticsPage from './lib/AdminDiagnosticsPage.svelte';
+  import AdminEnvPage from './lib/AdminEnvPage.svelte';
   import BracketPage from './lib/BracketPage.svelte';
   import BrandingPage from './lib/BrandingPage.svelte';
   import DirectorPage from './lib/DirectorPage.svelte';
   import TeamsPage from './lib/TeamsPage.svelte';
+  import { bakedBuildId, liveActionBusy, pageMayReload, startLiveReload, textFieldFocused, versionUrlFor } from '@stk/live-page';
 
   let mode = $state<
-    'boot' | 'admin' | 'teams' | 'bracket' | 'branding' | 'director' | 'home'
+    | 'boot'
+    | 'admin'
+    | 'env'
+    | 'status'
+    | 'teams'
+    | 'bracket'
+    | 'branding'
+    | 'director'
+    | 'home'
   >('boot');
   let matchId = $state<string | null>(null);
   let tournamentId = $state<string | null>(null);
   let directorDraft = $state('');
+
+  $effect(() => {
+    return startLiveReload({
+      versionUrl: versionUrlFor(window.location.pathname),
+      baked: bakedBuildId(),
+      allowed: () => pageMayReload(textFieldFocused(), liveActionBusy()),
+    });
+  });
 
   function openDirector() {
     const id = directorDraft.trim();
@@ -34,6 +55,14 @@
   onMount(() => {
     const path = window.location.pathname;
     if (isAdminPath(path)) {
+      if (isAdminEnvPath(path)) {
+        mode = 'env';
+        return;
+      }
+      if (isAdminDiagnosticsPath(path)) {
+        mode = 'status';
+        return;
+      }
       const tid = resolveAdminTournamentId(path);
       if (tid && isAdminBrandingPath(path)) {
         tournamentId = tid;
@@ -66,6 +95,10 @@
 
 {#if mode === 'admin'}
   <AdminPage />
+{:else if mode === 'env'}
+  <AdminEnvPage />
+{:else if mode === 'status'}
+  <AdminDiagnosticsPage />
 {:else if mode === 'teams' && tournamentId}
   <TeamsPage {tournamentId} />
 {:else if mode === 'bracket' && tournamentId}
@@ -75,46 +108,43 @@
 {:else if mode === 'home'}
   <main class="boot">
     <p class="eyebrow">StudentTournamentKit</p>
-    <h1 class="display">Организатор</h1>
-    <p class="lead">Турниры и панель режиссёра на одном фронте.</p>
+    <h1 class="display">Турнир по CS2</h1>
+    <p class="lead">Сначала соберите турнир. В день матча откройте пульт сцен.</p>
 
-    <div class="boot-actions">
-      <a class="btn btn-primary" href="/admin">Админ — турниры</a>
-    </div>
+    <a class="path-card" href="/admin">
+      <strong>Подготовить турнир</strong>
+      <span>Команды, сетка, запуск матча, ссылки команде эфира</span>
+    </a>
 
     <form
-      class="director-form"
+      class="path-card form-card"
       onsubmit={(e) => {
         e.preventDefault();
         openDirector();
       }}
     >
-      <div class="field">
-        <label for="director-match">Панель режиссёра</label>
-        <div class="row">
-          <input
-            id="director-match"
-            type="text"
-            bind:value={directorDraft}
-            placeholder="m_dev или uuid матча"
-            spellcheck="false"
-            autocomplete="off"
-          />
-          <button type="submit" class="btn btn-primary" disabled={!directorDraft.trim()}>
-            Открыть
-          </button>
-        </div>
+      <strong>Открыть пульт матча</strong>
+      <span>Сцены на эфире. Нужна ссылка организатора или вход в админку в этом браузере.</span>
+      <div class="row">
+        <label class="sr-only" for="director-match">Номер матча</label>
+        <input
+          id="director-match"
+          type="text"
+          bind:value={directorDraft}
+          placeholder="Номер матча, например m_dev"
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary" disabled={!directorDraft.trim()}>
+          Открыть
+        </button>
       </div>
     </form>
-
-    <p class="hint muted">
-      Прямая ссылка: <code>/director/&lt;matchId&gt;</code>
-    </p>
   </main>
 {:else if mode === 'director' && matchId}
   <DirectorPage {matchId} />
 {:else}
-  <main class="boot"><p>Загрузка…</p></main>
+  <main class="boot"><p>Загружаем…</p></main>
 {/if}
 
 <style>
@@ -144,24 +174,42 @@
     line-height: 1.45;
   }
 
-  .boot-actions {
-    margin-top: 1.35rem;
+  .path-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 1.25rem;
+    padding: 1rem 1.05rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-elevated, var(--bg-input));
+    color: inherit;
+    text-decoration: none;
   }
 
-  .director-form {
-    margin-top: 1.5rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--border);
+  a.path-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   }
 
-  .director-form .field {
-    margin-bottom: 0;
+  .path-card strong {
+    font-size: 1.05rem;
+  }
+
+  .path-card span {
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.4;
+  }
+
+  .form-card {
+    margin-top: 0.85rem;
   }
 
   .row {
     display: flex;
     gap: 0.5rem;
     align-items: stretch;
+    margin-top: 0.55rem;
   }
 
   .row input {
@@ -186,15 +234,15 @@
     flex-shrink: 0;
   }
 
-  .hint {
-    margin-top: 1rem;
-    font-size: 0.85rem;
-  }
-
-  code {
-    background: var(--bg-panel);
-    padding: 0.15rem 0.4rem;
-    border-radius: 3px;
-    font-size: 0.82rem;
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 </style>

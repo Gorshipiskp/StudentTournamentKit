@@ -209,6 +209,23 @@ def test_auto_mvp_off_round_end_has_win_without_mvp() -> None:
     assert msg["data"]["auto_mvp"] is False
 
 
+def test_overlay_delay_override_clamped_in_snapshot() -> None:
+    uow = InMemoryUnitOfWork()
+    create_match(uow, match_id="m_delay", game_server_id="srv")
+    msg = apply_overlay_override(
+        uow, match_id="m_delay", patch={"overlay_delay_seconds": 2.5}
+    )
+    assert msg["data"]["overlay_delay_seconds"] == 2.5
+    clamped = apply_overlay_override(
+        uow, match_id="m_delay", patch={"overlay_delay_seconds": 99}
+    )
+    assert clamped["data"]["overlay_delay_seconds"] == 8.0
+    zero = apply_overlay_override(
+        uow, match_id="m_delay", patch={"overlay_delay_seconds": 0}
+    )
+    assert zero["data"]["overlay_delay_seconds"] == 0.0
+
+
 def test_hide_mvp_strips_fields_keeps_round_win() -> None:
     uow = InMemoryUnitOfWork()
     match = create_match(uow, match_id="m_hide_mvp", game_server_id="srv")

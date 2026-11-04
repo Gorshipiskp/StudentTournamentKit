@@ -14,13 +14,14 @@ from app.application.commands.invite_tokens import (
     revoke_invite,
 )
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from app.presentation.http.deps.organizer_auth import RequireOrganizer
 
 router = APIRouter(prefix="/api/v1/invites", tags=["invites"])
 
 
 class CreateInviteBody(BaseModel):
     match_id: str
-    role: str = Field(description="judge | commentator")
+    role: str = Field(description="judge | commentator | director")
     ttl_seconds: int | None = None
 
 
@@ -34,7 +35,9 @@ class RevokeBody(BaseModel):
 
 
 @router.post("")
-def post_create_invite(body: CreateInviteBody) -> dict[str, Any]:
+def post_create_invite(
+    body: CreateInviteBody, _session: RequireOrganizer
+) -> dict[str, Any]:
     try:
         with SqlAlchemyUnitOfWork() as uow:
             created = create_invite(
@@ -62,7 +65,9 @@ def post_redeem_invite(body: RedeemBody) -> dict[str, Any]:
 
 
 @router.post("/revoke")
-def post_revoke_invite(body: RevokeBody) -> dict[str, Any]:
+def post_revoke_invite(
+    body: RevokeBody, _session: RequireOrganizer
+) -> dict[str, Any]:
     try:
         with SqlAlchemyUnitOfWork() as uow:
             invite = revoke_invite(

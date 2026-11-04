@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Entities;
+using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace STK.Bridge;
@@ -9,10 +10,10 @@ namespace STK.Bridge;
 /// STK.Bridge — thin CounterStrikeSharp layer (ADR-023 / F1).
 /// CSS game events → CONTRACT webhooks. Docs: https://docs.cssharp.dev/docs/features/game-events.html
 /// </summary>
-public sealed class StkBridgePlugin : BasePlugin
+public sealed partial class StkBridgePlugin : BasePlugin
 {
     public override string ModuleName => "STK.Bridge";
-    public override string ModuleVersion => "0.3.7";
+    public override string ModuleVersion => "0.3.13";
     public override string ModuleAuthor => "StudentTournamentKit";
     public override string ModuleDescription =>
         "Platform bridge: normalized webhooks, commands, heartbeat (CONTRACT protocol_version=1)";
@@ -24,19 +25,33 @@ public sealed class StkBridgePlugin : BasePlugin
     private HeartbeatService? _heartbeat;
     private CommandListener? _commands;
     private CancellationTokenSource? _heartbeatCts;
+    private int _loadoutPushBusy;
 
     public override void Load(bool hotReload)
     {
         _config = LoadConfig();
+        _config.BridgeVersion = ModuleVersion;
         var seqPath = Path.Combine(ModuleDirectory, "sequence.txt");
         _sequence = new SequenceCounter(persistPath: seqPath);
         _live = new MatchLiveState();
+        var allowPath = Path.Combine(ModuleDirectory, "allowlist.json");
+        _live.Allowlist.BindStore(allowPath);
+        var allowLoad = _live.Allowlist.LoadStore();
+        var ackPath = Path.Combine(ModuleDirectory, "command-acks.json");
+        var ackStore = new CommandAckStore(ackPath);
         _webhooks = new WebhookClient(_config, _sequence, Logger);
         _heartbeat = new HeartbeatService(_webhooks, _config);
-        _commands = new CommandListener(_config, _sequence, _live)
+        _commands = new CommandListener(_config, _sequence, _live, Logger, ackStore)
         {
             AfterAllowlistApplied = KickUnauthorizedConnected,
+            AssemblyVersion = ModuleVersion,
+            RunConsole = QueueConsole,
+            MoveSpectators = QueueSpectators,
         };
+        if (allowLoad == PlayerAllowlist.LoadResult.Corrupt)
+            Logger.LogWarning("allowlist.json is unreadable; newcomers stay out, players already in are not kicked");
+        if (ackStore.Loaded == CommandAckStore.LoadResult.Corrupt)
+            Logger.LogWarning("command-acks.json is unreadable; confirmed commands from before this start can run once more");
 
         Logger.LogInformation(
             "STK.Bridge loading match_id={MatchId} server_id={ServerId} platform={Platform} protocol={Protocol} version={Version} last_sequence={Seq}",
@@ -66,11 +81,18 @@ public sealed class StkBridgePlugin : BasePlugin
         RegisterEventHandler<EventRoundMvp>(OnRoundMvp);
         RegisterEventHandler<EventBombPlanted>(OnBombPlanted);
         RegisterEventHandler<EventBombBegindefuse>(OnBombBeginDefuse);
+        RegisterEventHandler<EventBombAbortdefuse>(OnBombAbortDefuse);
         RegisterEventHandler<EventBombDefused>(OnBombDefused);
         RegisterEventHandler<EventBombExploded>(OnBombExploded);
+        RegisterEventHandler<EventItemPickup>(OnItemPickup);
+        RegisterEventHandler<EventItemPurchase>(OnItemPurchase);
+        RegisterEventHandler<EventPlayerDeath>(OnPlayerDeath);
+        RegisterEventHandler<EventPlayerHurt>(OnPlayerHurt);
         RegisterListener<Listeners.OnClientAuthorized>(OnClientAuthorized);
+        RegisterListener<Listeners.OnMapStart>(OnMapStart);
         Logger.LogInformation(
-            "Registered CSS handlers: RoundStart/End/Mvp, BombPlanted/Begindefuse/Defused/Exploded, OnClientAuthorized (allowlist kick)");
+            "Registered CSS handlers: RoundStart/End/Mvp, Bomb+AbortDefuse, ItemPickup/Purchase, PlayerDeath/Hurt, OnClientAuthorized, OnMapStart");
+        Logger.LogInformation("RCON/console: stk_help · stk_matchid · stk_status (SERVER_ONLY, not chat)");
 
         _heartbeatCts = new CancellationTokenSource();
         _ = RunHeartbeatLoopAsync(_heartbeatCts.Token);
@@ -88,6 +110,14 @@ public sealed class StkBridgePlugin : BasePlugin
         Logger.LogInformation("STK.Bridge unloaded");
     }
 
+    private void OnMapStart(string mapName)
+    {
+        if (_commands?.ConsumeMapHold() != true)
+            return;
+        Logger.LogInformation("Holding the new map {Map}", mapName);
+        QueueConsole("mp_pause_match");
+    }
+
     private HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
     {
         try
@@ -98,6 +128,8 @@ public sealed class StkBridgePlugin : BasePlugin
             var phase = warmup ? "warmup" : GameScoreReader.DisplayPhase();
             var round = GameScoreReader.DisplayRound(scoreA, scoreB);
             _live.Observe(round, scoreA, scoreB, phase, map);
+            _live.ClearRoundKills();
+            _live.ClearPlant();
             RefreshPlayers();
 
             // Only skip spammy warmup RoundStart. Never block live rounds.
@@ -139,6 +171,7 @@ public sealed class StkBridgePlugin : BasePlugin
             var phase = warmup ? "warmup" : GameScoreReader.DisplayPhase(atRoundEnd: true);
             var round = GameScoreReader.DisplayRound(scoreA, scoreB, atRoundEnd: true);
             _live.Observe(round, scoreA, scoreB, phase, map, winnerSide);
+            _live.ClearPlant();
             RefreshPlayers();
 
             Server.NextFrame(() =>
@@ -194,7 +227,7 @@ public sealed class StkBridgePlugin : BasePlugin
         try
         {
             var site = @event.Site;
-            var payload = MatchLiveState.BombPlantedPayload(site);
+            var payload = _live.BombPlantedPayload(site);
             Logger.LogInformation("emit bomb_planted site={Site}", site);
             _ = EmitFireAndForgetAsync("bomb_planted", payload);
         }
@@ -210,7 +243,7 @@ public sealed class StkBridgePlugin : BasePlugin
     {
         try
         {
-            var payload = MatchLiveState.BombDefuseStartPayload(@event.Haskit);
+            var payload = _live.BombDefuseStartPayload(@event.Haskit);
             Logger.LogInformation("emit bomb_defuse_start has_kit={Kit}", @event.Haskit);
             _ = EmitFireAndForgetAsync("bomb_defuse_start", payload);
         }
@@ -222,12 +255,29 @@ public sealed class StkBridgePlugin : BasePlugin
         return HookResult.Continue;
     }
 
+    private HookResult OnBombAbortDefuse(EventBombAbortdefuse @event, GameEventInfo info)
+    {
+        try
+        {
+            var payload = _live.BombDefuseAbortPayload();
+            Logger.LogInformation("emit bomb_defuse_abort");
+            _ = EmitFireAndForgetAsync("bomb_defuse_abort", payload);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "bomb_defuse_abort handler failed");
+        }
+
+        return HookResult.Continue;
+    }
+
     private HookResult OnBombDefused(EventBombDefused @event, GameEventInfo info)
     {
         try
         {
             var payload = MatchLiveState.BombSitePayload(@event.Site);
             Logger.LogInformation("emit bomb_defused site={Site}", @event.Site);
+            _live.ClearPlant();
             _ = EmitFireAndForgetAsync("bomb_defused", payload);
         }
         catch (Exception ex)
@@ -244,6 +294,7 @@ public sealed class StkBridgePlugin : BasePlugin
         {
             var payload = MatchLiveState.BombSitePayload(@event.Site);
             Logger.LogInformation("emit bomb_exploded site={Site}", @event.Site);
+            _live.ClearPlant();
             _ = EmitFireAndForgetAsync("bomb_exploded", payload);
         }
         catch (Exception ex)
@@ -252,6 +303,135 @@ public sealed class StkBridgePlugin : BasePlugin
         }
 
         return HookResult.Continue;
+    }
+
+    private HookResult OnPlayerDeath(EventPlayerDeath @event, GameEventInfo info)
+    {
+        try
+        {
+            var victim = Identity(@event.Userid);
+            var attackerCtrl = @event.Attacker;
+            var attacker = Identity(attackerCtrl);
+            var teamKill = attacker.Side is not null && attacker.Side == victim.Side && attacker.Steam != victim.Steam;
+            var suicide = attackerCtrl is null || !attackerCtrl.IsValid || attacker.Steam == victim.Steam;
+            var killKey = suicide || teamKill ? null : (attacker.Steam ?? attacker.Name);
+            var kills = killKey is null ? 0 : _live.NoteRoundKill(killKey);
+            var weapon = PlayerRoster.NormalizeWeapon(@event.Weapon);
+            Server.NextFrame(() =>
+            {
+                try
+                {
+                    RefreshPlayers();
+                    var payload = _live.PlayerDeathPayload(
+                        victim.Steam,
+                        victim.Name,
+                        victim.Side,
+                        suicide ? null : attacker.Steam,
+                        suicide ? "" : attacker.Name,
+                        suicide ? null : attacker.Side,
+                        weapon,
+                        @event.Headshot,
+                        kills);
+                    Logger.LogInformation(
+                        "emit player_death victim={Victim} attacker={Attacker} hs={Hs} kills={Kills}",
+                        victim.Name,
+                        attacker.Name,
+                        @event.Headshot,
+                        kills);
+                    _ = EmitFireAndForgetAsync("player_death", payload);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "player_death emit failed");
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "player_death handler failed");
+        }
+
+        return HookResult.Continue;
+    }
+
+    private HookResult OnPlayerHurt(EventPlayerHurt @event, GameEventInfo info)
+    {
+        try
+        {
+            if (@event.DmgHealth > 0)
+                SchedulePlayersPush();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "player_hurt handler failed");
+        }
+
+        return HookResult.Continue;
+    }
+
+    private readonly record struct PlayerId(string? Steam, string Name, string? Side);
+
+    private static PlayerId Identity(CCSPlayerController? player)
+    {
+        if (player is null || !player.IsValid)
+            return new PlayerId(null, "", null);
+        var steam = player.AuthorizedSteamID?.SteamId64.ToString();
+        if (steam == "0")
+            steam = null;
+        var name = (player.PlayerName ?? "").Trim();
+        return new PlayerId(steam, name, PlayerRoster.SideFromTeamNum(player.TeamNum));
+    }
+
+    private HookResult OnItemPickup(EventItemPickup @event, GameEventInfo info)
+    {
+        SchedulePlayersPush();
+        return HookResult.Continue;
+    }
+
+    private HookResult OnItemPurchase(EventItemPurchase @event, GameEventInfo info)
+    {
+        SchedulePlayersPush();
+        return HookResult.Continue;
+    }
+
+    private void SchedulePlayersPush()
+    {
+        if (Interlocked.CompareExchange(ref _loadoutPushBusy, 1, 0) != 0)
+            return;
+        _ = PushPlayersSoonAsync();
+    }
+
+    private async Task PushPlayersSoonAsync()
+    {
+        try
+        {
+            await Task.Delay(180).ConfigureAwait(false);
+            Server.NextFrame(EmitPlayersHeartbeat);
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _loadoutPushBusy, 0);
+            Logger.LogDebug(ex, "loadout push schedule failed");
+        }
+    }
+
+    private void EmitPlayersHeartbeat()
+    {
+        try
+        {
+            var rows = GamePlayerReader.Read();
+            _live.ObservePlayers(rows);
+            if (_heartbeat is not null)
+                _ = _heartbeat.SendOnceAsync(rows);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "loadout heartbeat failed");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _loadoutPushBusy, 0);
+        }
     }
 
     private void RefreshPlayers()
@@ -315,6 +495,91 @@ public sealed class StkBridgePlugin : BasePlugin
         Server.ExecuteCommand($"kickid {uid} \"{PlayerAllowlist.KickMessage}\"");
     }
 
+    private bool QueueSpectators(IReadOnlyList<string> steamIds)
+    {
+        if (steamIds.Count == 0)
+            return false;
+        foreach (var id in steamIds)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                return false;
+        }
+        var wanted = new HashSet<string>(steamIds);
+        if (wanted.Count != steamIds.Count)
+            return false;
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Server.NextFrame(() =>
+            {
+                try
+                {
+                    done.TrySetResult(MoveWantedToSpectator(wanted));
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "move to spectator failed");
+                    done.TrySetResult(false);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "move to spectator was not queued");
+            return false;
+        }
+
+        return done.Task.Wait(TimeSpan.FromSeconds(2)) && done.Task.Result;
+    }
+
+    private bool MoveWantedToSpectator(HashSet<string> wanted)
+    {
+        var moved = 0;
+        foreach (var player in Utilities.GetPlayers())
+        {
+            if (player is null || !player.IsValid || player.IsBot)
+                continue;
+            var id64 = player.AuthorizedSteamID?.SteamId64.ToString();
+            if (id64 is null || !wanted.Contains(id64))
+                continue;
+            if (player.Team != CsTeam.Spectator)
+                player.SwitchTeam(CsTeam.Spectator);
+            moved++;
+        }
+
+        if (moved != wanted.Count)
+        {
+            Logger.LogWarning("spectator move found {Found} of {Wanted}", moved, wanted.Count);
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool QueueConsole(string command)
+    {
+        try
+        {
+            Server.NextFrame(() =>
+            {
+                try
+                {
+                    Server.ExecuteCommand(command);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "console command failed");
+                }
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "console queue failed");
+            return false;
+        }
+    }
+
     private async Task EmitFireAndForgetAsync(string type, object payload)
     {
         if (_webhooks is null)
@@ -331,7 +596,6 @@ public sealed class StkBridgePlugin : BasePlugin
 
     private async Task RunHeartbeatLoopAsync(CancellationToken ct)
     {
-        var delay = TimeSpan.FromSeconds(Math.Max(5, _config.HeartbeatIntervalSeconds));
         while (!ct.IsCancellationRequested)
         {
             try
@@ -364,13 +628,29 @@ public sealed class StkBridgePlugin : BasePlugin
 
             try
             {
-                await Task.Delay(delay, ct).ConfigureAwait(false);
+                await Task.Delay(NextHeartbeatDelay(), ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
         }
+    }
+
+    private TimeSpan NextHeartbeatDelay()
+    {
+        try
+        {
+            var phase = GameScoreReader.DisplayPhase();
+            if (phase is "freeze" or "buy")
+                return TimeSpan.FromSeconds(1);
+        }
+        catch
+        {
+            // keep configured interval
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(5, _config.HeartbeatIntervalSeconds));
     }
 
     private StkBridgeConfig LoadConfig()

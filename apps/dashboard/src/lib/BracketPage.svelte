@@ -117,7 +117,7 @@
   async function copyMatchId(id: string) {
     try {
       await navigator.clipboard.writeText(id);
-      toastOk('Match ID скопирован');
+      toastOk('Номер матча скопирован');
     } catch {
       toastErr('Не удалось скопировать');
     }
@@ -129,6 +129,23 @@
   );
   let matchesReady = $derived(nodes.filter((n) => n.match_id).length);
   let firstMatchId = $derived(nodes.find((n) => n.match_id)?.match_id ?? null);
+  let nextHint = $derived.by(() => {
+    if (teams.length < 4) {
+      return `Сначала команды: для сетки нужно ещё ${4 - teams.length}.`;
+    }
+    if (nodes.length === 0) {
+      return 'Нажмите «Создать» — появятся пустые пары. Потом выберите команды в слотах.';
+    }
+    if (incompleteSlots > 0) {
+      return incompleteSlots === 1
+        ? 'Заполните оба слота в одной паре первого раунда — матч появится сам.'
+        : `Заполните оба слота в ${incompleteSlots} парах первого раунда — матч появится сам.`;
+    }
+    if (matchesReady > 0) {
+      return 'Пары готовы. Дальше — запуск матча ниже (кнопка внизу) или оформление эфира.';
+    }
+    return 'Сетка есть. Проверьте пары — если обе команды выбраны, матч создаётся сам.';
+  });
   let byRound = $derived.by(() => {
     const map = new Map<number, BracketNodePublic[]>();
     for (const n of nodes) {
@@ -155,30 +172,40 @@
   {tournamentId}
   current="bracket"
   {loading}
+  hint={nextHint}
 >
   {#snippet footer()}
     {#if matchesReady > 0 && firstMatchId}
       <a class="btn btn-ghost" href={`/director/${encodeURIComponent(firstMatchId)}`}
-        >Режиссёр</a
+        >Открыть пульт</a
       >
       <a class="btn btn-primary" href={`#match-${encodeURIComponent(firstMatchId)}`}
-        >К запуску</a
+        >Дальше: запуск</a
       >
     {:else if teams.length < 4}
       <a class="btn btn-primary" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}`}
-        >К командам</a
+        >Дальше: команды</a
       >
     {:else if incompleteSlots > 0}
-      <span class="muted">Заполните пары первого раунда</span>
+      <span class="muted">Выберите обе команды в пустых слотах</span>
     {:else if nodes.length === 0}
-      <span class="muted">Создайте сетку выше</span>
+      <span class="muted">Нажмите «Создать» выше</span>
     {/if}
+    <a class="btn btn-ghost" href={`/admin/tournaments/${encodeURIComponent(tournamentId)}/branding`}
+      >Оформление</a
+    >
   {/snippet}
 
   <AdminStepper {tournamentId} current="bracket" tournamentName={tournament?.name ?? null} />
 
   <section class="surface">
     <h2 class="display">{nodes.length ? 'Пересоздать сетку' : 'Создать сетку'}</h2>
+    <p class="hint muted">
+      4 или 8 команд. «Создать» рисует пустые пары — заполните их ниже. Пересоздание сбрасывает слоты.
+    </p>
+    {#if teams.length < 4}
+      <p class="hint muted">Кнопка станет активной, когда будет 4 команды.</p>
+    {/if}
     <div class="form row">
       <label class="field">
         Команд в сетке
@@ -240,7 +267,7 @@
                 </div>
                 {#if node.match_id}
                   <div class="match-id-row" id={`match-${node.match_id}`}>
-                    <span class="muted">Match ID</span>
+                    <span class="muted">Номер матча</span>
                     <code class="match-id">{node.match_id}</code>
                     <button
                       type="button"
@@ -253,7 +280,7 @@
                       class="btn btn-ghost"
                       href={`/director/${encodeURIComponent(node.match_id)}`}
                     >
-                      Режиссёр
+                      Открыть пульт
                     </a>
                   </div>
                   <MatchOps matchId={node.match_id} />
@@ -274,7 +301,7 @@
       {/each}
     </div>
   {:else}
-    <p class="muted empty-note">Сетки пока нет.</p>
+    <p class="muted empty-note">Сетки ещё нет — создайте её формой выше.</p>
   {/if}
 
   <ConfirmDialog
@@ -295,6 +322,11 @@
   h2 {
     margin: 0 0 0.65rem;
     font-size: 1.15rem;
+  }
+  .hint {
+    margin: 0 0 0.75rem;
+    font-size: 0.9rem;
+    line-height: 1.4;
   }
   .form.row {
     display: flex;
