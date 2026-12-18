@@ -100,6 +100,14 @@
     }
   }
 
+  function showCancelled() {
+    bumpLocal((s) => ({
+      ...s,
+      data: { ...s.data, scene: 'winner', match_status: 'cancelled' },
+    }));
+    note = 'Матч отменён, победителя нет';
+  }
+
   async function setScene(scene: (typeof SCENES)[number]) {
     if (!pushLive || !matchId.trim()) {
       bumpLocal((s) => ({ ...s, data: { ...s.data, scene } }));
@@ -454,6 +462,7 @@
             onclick={() => setScene(scene)}>{sceneLabel(scene)}</button
           >
         {/each}
+        <button type="button" class="btn" disabled={busy} onclick={showCancelled}>Матч отменён</button>
       </div>
     </section>
 

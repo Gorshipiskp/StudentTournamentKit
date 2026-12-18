@@ -67,6 +67,18 @@ $cs2Root = $env:CS2_INSTALL_DIR.Trim().TrimEnd('/', '\')
 if (-not (Test-Path $cs2Root)) {
     throw "CS2_INSTALL_DIR does not exist: $cs2Root"
 }
+# SteamCMD installs this Windows DS with game/ directly under its library root.
+# Normalize an old nested value so launch and plugin paths resolve correctly.
+if (-not (Test-Path (Join-Path $cs2Root "game\bin\win64\cs2.exe"))) {
+    $nestedRoot = Join-Path $cs2Root "..\..\..\.."
+    if (Test-Path (Join-Path $nestedRoot "game\bin\win64\cs2.exe")) {
+        $cs2Root = (Resolve-Path $nestedRoot).Path
+        Write-Host "Normalized CS2_INSTALL_DIR to SteamCMD library root: $cs2Root" -ForegroundColor Yellow
+    }
+    else {
+        throw "CS2 executable not found below CS2_INSTALL_DIR: $cs2Root"
+    }
+}
 $organizerUser = if ($env:STK_ORGANIZER_USERNAME) { $env:STK_ORGANIZER_USERNAME } else { "organizer" }
 if ([string]::IsNullOrWhiteSpace($env:STK_ORGANIZER_PASSWORD)) {
     throw "STK_ORGANIZER_PASSWORD missing in .env"
@@ -285,6 +297,12 @@ elseif ($existing.__error) {
 }
 else {
     Write-Host "Match $MatchId already exists" -ForegroundColor Green
+    $closed = @("cancelled", "completed", "forfeited")
+    if ($closed -contains [string]$existing.status) {
+        Write-Host "Match $MatchId is $($existing.status). Reopening it for this local run ..." -ForegroundColor Yellow
+        $reopen = Invoke-Json -Method POST -Url "$apiBase/api/v1/matches/$MatchId/reopen" -Headers $auth
+        if ($reopen.__error) { throw "reopen failed: $($reopen.detail)" }
+    }
 }
 
 # --- Game server ---

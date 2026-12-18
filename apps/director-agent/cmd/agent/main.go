@@ -71,23 +71,29 @@ func main() {
 	}
 
 	var ctrl obs.Controller
+	var obsClient *obs.Client
 	if *fakeOBS {
 		log.Printf("using FakeOBS")
 		ctrl = obs.NewFakeOBS("waiting")
 	} else {
 		log.Printf("using OBS WebSocket %s", *obsURL)
-		ctrl = obs.NewClient(*obsURL, *obsPassword)
+		obsClient = obs.NewClient(*obsURL, *obsPassword)
+		ctrl = obsClient
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
 	if err := ctrl.Connect(ctx); err != nil {
-		log.Fatalf("obs connect: %v", err)
+		logObsError("OBS не отвечает, программа остаётся включённой и пробует снова", err)
 	}
 	defer ctrl.Close()
 
-	if client, ok := ctrl.(*obs.Client); ok {
+	if obsClient != nil {
+		go reconnectOBS(ctx, obsClient, *matchID, envOr("STK_OVERLAY_URL", ""), envOr("STK_MUSIC_FILE", ""), envOr("STK_MUSIC_DIR", ""), envOr("STK_CS2_CAPTURE", "local"), envOr("STK_CS2_SRT_URL", ""))
+	}
+
+	if client, ok := ctrl.(*obs.Client); ok && client.Status() == "connected" {
 		spec := obs.StudioSpec{
 			MatchID:    *matchID,
 			OverlayURL: envOr("STK_OVERLAY_URL", ""),
@@ -205,6 +211,57 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func reconnectOBS(ctx context.Context, client *obs.Client, matchID, overlayURL, musicFile, musicDir, capture, srtURL string) {
+	backoff := time.Second
+	const maxBackoff = 15 * time.Second
+	for ctx.Err() == nil {
+		if client.Status() == "connected" {
+			backoff = time.Second
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+				continue
+			}
+		}
+
+		log.Printf("OBS ещё не запущена или порт закрыт. Повтор через %s", backoff)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if err := client.Connect(ctx); err != nil {
+			logObsError("OBS reconnect failed", err)
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+			continue
+		}
+		log.Printf("OBS connected; configuring broadcast scenes")
+		report, err := client.EnsureStudio(ctx, obs.StudioSpec{
+			MatchID: matchID, OverlayURL: overlayURL, MusicFile: musicFile,
+			MusicDir: musicDir, Capture: capture, SRTURL: srtURL,
+		})
+		for _, warning := range report.Warnings {
+			log.Printf("obs studio warning: %s", warning)
+		}
+		if err != nil {
+			logObsError("OBS studio setup failed; will retry", err)
+			_ = client.Close()
+			backoff = time.Second
+			continue
+		}
+		log.Printf("obs studio ready: 6 scenes, overlay above the game, music off during the round")
+		backoff = time.Second
+	}
+}
+
+func logObsError(message string, err error) {
+	log.Printf("\x1b[31m%s: %v\x1b[0m", message, err)
 }
 
 func claimAgentPID() bool {

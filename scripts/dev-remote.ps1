@@ -1,4 +1,4 @@
-# STK dev stack - remote MySQL + API + Vite apps + optional Director Agent + MediaMTX
+﻿# STK dev stack - remote MySQL + API + Vite apps + optional Director Agent + MediaMTX
 # Usage (from repo root or scripts/):
 #   .\scripts\dev-remote.ps1
 #   .\scripts\dev-remote.ps1 -MatchId m_live
@@ -115,7 +115,8 @@ function New-RunnerScript {
         $envBlock
         "Set-Location '$WorkDir'"
     ) + $Commands
-    Set-Content -LiteralPath $path -Encoding UTF8 ($body -join "`n")
+    # BOM makes generated scripts readable by both PowerShell 7 and Windows PowerShell.
+    Set-Content -LiteralPath $path -Encoding utf8BOM ($body -join "`n")
     return $path
 }
 
@@ -178,7 +179,7 @@ function Start-ViteDev {
         "Write-Host '$Label vite :$Port' -ForegroundColor Cyan"
         "npm run dev"
     )
-    Start-Process powershell -ArgumentList @("-NoExit", "-File", $runner) | Out-Null
+    Start-Process pwsh -ArgumentList @("-NoExit", "-File", $runner) | Out-Null
     Write-Host ("Started {0} window" -f $Label) -ForegroundColor Green
 }
 
@@ -187,7 +188,7 @@ function Start-Mediamtx {
     $webrtcPort = if ($env:MEDIAMTX_WEBRTC_PORT) { $env:MEDIAMTX_WEBRTC_PORT.Trim() } else { "8889" }
     $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
     if (-not $dockerCmd) {
-        Write-Host "WARN: Docker not in PATH — MediaMTX skipped (WHEP on :$webrtcPort will refuse)." -ForegroundColor Yellow
+        Write-Host "WARN: Docker not in PATH. MediaMTX skipped (WHEP on :$webrtcPort will refuse)." -ForegroundColor Yellow
         Write-Host "  Install Docker Desktop, then re-run or:" -ForegroundColor DarkGray
         Write-Host "  docker compose --env-file .env -f infra/platform/docker-compose.yml --profile whip up -d mediamtx" -ForegroundColor DarkGray
         return $false
@@ -226,7 +227,7 @@ $apiRunner = New-RunnerScript -Name "stk-api" -WorkDir $apiDir -Commands @(
     "Write-Host 'API uvicorn :$apiPort (reload)' -ForegroundColor Cyan"
     "& '$venvPython' -m uvicorn app.main:app --host 127.0.0.1 --port $apiPort --reload"
 )
-Start-Process powershell -ArgumentList @("-NoExit", "-File", $apiRunner) | Out-Null
+Start-Process pwsh -ArgumentList @("-NoExit", "-File", $apiRunner) | Out-Null
 Write-Host "Started API window" -ForegroundColor Green
 
 if (-not $ApiOnly) {
@@ -263,7 +264,7 @@ if (-not $ApiOnly) {
             "Write-Host 'Director Agent ($agentMode) match=$MatchId' -ForegroundColor Cyan"
             $agentCmd
         )
-        Start-Process powershell -ArgumentList @("-NoExit", "-File", $agentRunner) | Out-Null
+        Start-Process pwsh -ArgumentList @("-NoExit", "-File", $agentRunner) | Out-Null
         Write-Host "Started director-agent window ($agentMode)" -ForegroundColor Green
     }
 }
@@ -296,7 +297,7 @@ else {
         Write-Host "  (skipped via -SkipMediamtx)"
     }
 }
-Write-Host ("  POST http://127.0.0.1:{0}/api/v1/matches/{1}/whip-publish  (organizer Bearer) → OBS WHIP" -f $apiPort, $MatchId)
+Write-Host ("  POST http://127.0.0.1:{0}/api/v1/matches/{1}/whip-publish  (organizer Bearer) -> OBS WHIP" -f $apiPort, $MatchId)
 Write-Host ""
 Write-Host "Create match (if needed):" -ForegroundColor DarkGray
 Write-Host ("  POST http://127.0.0.1:{0}/api/v1/matches" -f $apiPort) -ForegroundColor DarkGray

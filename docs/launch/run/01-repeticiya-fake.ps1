@@ -15,4 +15,11 @@ $matchId = Get-StkMatchIdFromMenu -Purpose Fake
 Confirm-StkLaunchProceed -MatchId $matchId -What "репетиция (панели, overlay, учебный режиссёр)"
 
 Set-Location $Root
-& $Script -MatchId $matchId
+$pwsh = Get-Command pwsh -ErrorAction SilentlyContinue
+if (-not $pwsh) {
+    throw "Для запуска STK требуется PowerShell 7 (pwsh). Установите PowerShell 7 и повторите запуск."
+}
+& $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File $Script -MatchId $matchId
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}

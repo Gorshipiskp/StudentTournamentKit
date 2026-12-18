@@ -43,7 +43,7 @@ func NewClient(url, password string) *Client {
 }
 
 func (c *Client) Connect(ctx context.Context) error {
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: 4 * time.Second}
 	conn, _, err := dialer.DialContext(ctx, c.url, http.Header{})
 	if err != nil {
 		return fmt.Errorf("obs dial: %w", err)

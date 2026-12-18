@@ -9,7 +9,11 @@ from app.application.commands.rebuild_overlay import rebuild_overlay_snapshot
 from app.application.commands.update_production import patch_production
 from app.application.commands.write_audit import write_audit
 from app.application.unit_of_work import UnitOfWork
-from app.domain.audit.entities import ACTION_ORGANIZER_MATCH_START, ACTOR_ORGANIZER
+from app.domain.audit.entities import (
+    ACTION_ORGANIZER_MATCH_REOPEN,
+    ACTION_ORGANIZER_MATCH_START,
+    ACTOR_ORGANIZER,
+)
 from app.domain.match.entities import (
     MATCH_CANCELLED,
     MATCH_COMPLETED,
@@ -132,6 +136,43 @@ def start_match_fake(
         "note": "Fake start: без live CS2; для локального DS — POST …/start-live после assign-server.",
         "already_live": already,
     }
+
+
+def reopen_match(
+    uow: UnitOfWork,
+    *,
+    match_id: str,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    """Open a finished match again. Local re-runs use the same match id."""
+    match = uow.matches.get(match_id)
+    if match is None:
+        raise KeyError(f"match not found: {match_id}")
+    if match.status not in _TERMINAL:
+        raise MatchStartError(
+            f"cannot reopen from status={match.status}",
+            code="not_terminal",
+        )
+    previous = match.status
+    match.status = MATCH_SERVER_ASSIGNED if match.game_server_id else MATCH_SCHEDULED
+    match.phase = "warmup"
+    match.desired_paused = False
+    match.actual_paused = False
+    match.version += 1
+    uow.matches.save(match)
+    write_audit(
+        uow,
+        match_id=match.id,
+        action=ACTION_ORGANIZER_MATCH_REOPEN,
+        actor_type=ACTOR_ORGANIZER,
+        tournament_id=match.tournament_id,
+        payload={"from": previous, "status": match.status},
+        correlation_id=correlation_id,
+    )
+    uow.commit()
+    refreshed = uow.matches.get(match_id)
+    assert refreshed is not None
+    return {"match": refreshed.to_public_dict(), "reopened_from": previous}
 
 
 def start_match_live(

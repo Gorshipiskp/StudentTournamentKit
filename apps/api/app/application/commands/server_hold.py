@@ -13,7 +13,7 @@ from app.application.unit_of_work import UnitOfWork
 from app.domain.audit.entities import ACTION_MATCH_CANCELLED
 from app.domain.match.entities import MATCH_CANCELLED
 from app.domain.match.game_command import CMD_CONFIRMED, TYPE_PAUSE, TYPE_RESUME, TYPE_SPEC
-from app.domain.production.entities import AGENT_CONNECTED, SCENE_BREAK, SCENE_INGAME
+from app.domain.production.entities import AGENT_CONNECTED, SCENE_BREAK, SCENE_INGAME, SCENE_WINNER
 from app.domain.tournament.steam_id import steam_id64_or_none
 from app.infrastructure.adapters.cs2.command_client import GameCommandTransport
 
@@ -112,6 +112,11 @@ def _hold(
     transport: GameCommandTransport | None,
     commit: bool,
 ) -> dict[str, Any]:
+    match = uow.matches.get(match_id)
+    if match is None:
+        raise KeyError("match not found")
+    if match.status == MATCH_CANCELLED:
+        raise ValueError("матч отменён, паузу снять нельзя")
     generation = _confirmed_resumes(uow, match_id)
     sent = issue_match_command(
         uow,
@@ -251,12 +256,18 @@ def cancel_match(
     if match is None:
         raise KeyError("match not found")
     if match.status == MATCH_CANCELLED:
+        scene, scene_live = _cancelled_picture(
+            uow, match_id=match_id, correlation_id=correlation_id
+        )
+        fresh = uow.matches.get(match_id) or match
         return {
             "confirmed": True,
             "duplicate": True,
             "winner": None,
-            "paused": match.actual_paused,
-            "match": match.to_public_dict(),
+            "paused": fresh.actual_paused,
+            "scene": scene,
+            "scene_live": scene_live,
+            "match": fresh.to_public_dict(),
         }
     score_a, score_b = match.score_team_a, match.score_team_b
     steams = side_steam_ids(match)
@@ -297,14 +308,45 @@ def cancel_match(
         payload={"winner": None, "score_a": score_a, "score_b": score_b},
     )
     uow.commit()
+    scene, scene_live = _cancelled_picture(
+        uow, match_id=match_id, correlation_id=correlation_id
+    )
     fresh = uow.matches.get(match_id) or match
     return {
         "confirmed": bool(paused.get("confirmed")) and spec_ok,
         "duplicate": False,
         "winner": None,
         "paused": fresh.actual_paused,
+        "scene": scene,
+        "scene_live": scene_live,
         "match": fresh.to_public_dict(),
     }
+
+
+def _cancelled_picture(
+    uow: UnitOfWork,
+    *,
+    match_id: str,
+    correlation_id: str | None,
+) -> tuple[str | None, bool]:
+    """Ask the broadcast for the end card. A missed picture does not undo the cancel."""
+    live = _agent_live(uow, match_id)
+    session = uow.production.get(match_id)
+    if session is not None and session.desired_scene == SCENE_WINNER:
+        return SCENE_WINNER, live
+    try:
+        patch_production(
+            uow,
+            match_id=match_id,
+            desired_scene=SCENE_WINNER,
+            correlation_id=correlation_id,
+        )
+        uow.commit()
+    except Exception:
+        log.warning("cancelled match did not reach the end card", exc_info=True)
+        uow.rollback()
+        return None, False
+    return SCENE_WINNER, live
 
 
 def _spec_command_id(kind: str, match_id: str, side: str) -> str:

@@ -62,32 +62,25 @@
   <p class="detail">{item.detail}</p>
 
   <div class="actions">
-    <button
-      type="button"
-      class="btn primary"
-      disabled={busy || item.running || startBlocked}
-      title={startBlocked ? 'Сначала задайте match ID в блоке «Матч»' : undefined}
-      onclick={onStart}
-    >
-      Запустить
-    </button>
-    <button
-      type="button"
-      class="btn"
-      disabled={busy || !item.managed}
-      onclick={onStop}
-      title={!item.managed && item.running
-        ? 'Запущено не через Desk — остановите окно вручную'
-        : undefined}
-    >
-      Остановить
-    </button>
-    <button type="button" class="btn ghost" disabled={!item.open_url} onclick={openUrl}>
-      Открыть
-    </button>
-    <button type="button" class="btn ghost" disabled={!item.open_url} onclick={() => void copyUrl()}>
-      Копировать
-    </button>
+    {#if item.running && item.managed}
+      <button type="button" class="btn" disabled={busy} onclick={onStop}>Остановить</button>
+    {:else if !item.running}
+      <button
+        type="button"
+        class="btn primary"
+        disabled={busy || startBlocked}
+        title={startBlocked ? 'Сначала задайте номер матча' : undefined}
+        onclick={onStart}
+      >
+        Запустить
+      </button>
+    {:else}
+      <p class="detail">Уже работает. Это окно стол не открывал — закройте его сами.</p>
+    {/if}
+    {#if item.open_url}
+      <button type="button" class="btn ghost" onclick={openUrl}>Открыть</button>
+      <button type="button" class="btn ghost" onclick={() => void copyUrl()}>Копировать</button>
+    {/if}
   </div>
 </article>
 

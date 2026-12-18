@@ -37,7 +37,7 @@
 
   const canResolve = $derived(session.caps.includes('judge.resolve'));
   const matchEnded = $derived(
-    match?.status === 'completed' || match?.status === 'forfeited',
+    match?.status === 'completed' || match?.status === 'forfeited' || match?.status === 'cancelled',
   );
   const phase = $derived(match?.review_status ?? 'none');
   const hint = $derived(
@@ -233,15 +233,24 @@
           <dd>{pauseStateLabel(match.actual_paused, match.desired_paused)}</dd>
         </div>
       </dl>
+      {#if match.status === 'cancelled'}
+        <p class="dock-hint muted">Матч отменён. Паузу снять нельзя, победителя нет.</p>
+      {:else}
       <div class="hold-row">
-        <button type="button" class="btn btn-warn" disabled={busy || matchEnded} onclick={() => void hold('pause')}>
-          Пауза
-        </button>
-        <button type="button" class="btn btn-ghost" disabled={busy || matchEnded} onclick={() => void hold('resume')}>
-          Снять паузу
-        </button>
+        {#if match.actual_paused || match.desired_paused}
+          <button type="button" class="btn btn-warn hold" disabled={busy || matchEnded} onclick={() => void hold('resume')}>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            Возобновить матч
+          </button>
+        {:else}
+          <button type="button" class="btn btn-warn hold" disabled={busy || matchEnded} onclick={() => void hold('pause')}>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+            Приостановить матч
+          </button>
+        {/if}
       </div>
-      <p class="dock-hint muted">Пауза сразу, не дожидаясь закупки. Картинку эфира судья не меняет.</p>
+      <p class="dock-hint muted">Одна кнопка. Она либо ставит игру, либо снимает паузу. Картинку эфира судья не меняет.</p>
+      {/if}
 
       {#if match.series}
         <section class="series" aria-label="Откат дуэли">
@@ -251,22 +260,26 @@
             {match.series.rounds.filter((row) => row.winner === 'a').length}:{match.series.rounds.length -
               match.series.rounds.filter((row) => row.winner === 'a').length}
           </p>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            disabled={busy || match.series.phase !== 'duel' || match.series.rounds.length === 0}
-            onclick={() => void rollback('void')}
-          >
-            Отменить последний раунд
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            disabled={busy || match.series.phase === 'map'}
-            onclick={() => void rollback('reset')}
-          >
-            Дуэль заново
-          </button>
+          {#if match.series.phase === 'duel' && match.series.rounds.length > 0}
+            <button
+              type="button"
+              class="btn btn-ghost"
+              disabled={busy}
+              onclick={() => void rollback('void')}
+            >
+              Отменить последний раунд
+            </button>
+          {/if}
+          {#if match.series.phase !== 'map'}
+            <button
+              type="button"
+              class="btn btn-ghost"
+              disabled={busy}
+              onclick={() => void rollback('reset')}
+            >
+              Дуэль заново
+            </button>
+          {/if}
         </section>
       {/if}
 
@@ -282,7 +295,9 @@
     <div class="spacer" aria-hidden="true"></div>
 
     <section class="dock" aria-label="Действия судьи">
-      {#if matchEnded}
+      {#if match.status === 'cancelled'}
+        <p class="dock-hint muted">Матч отменён. Можно закрыть вкладку.</p>
+      {:else if matchEnded}
         <p class="dock-hint muted">Матч завершён. Можно закрыть вкладку.</p>
       {:else if phase === 'none' || phase === 'cancelled' || phase === 'resolved'}
         <button class="btn btn-primary" disabled={busy} onclick={() => void onRequest()}>
@@ -502,6 +517,15 @@
   }
   .hold-row .btn {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+  }
+  .ico {
+    width: 1.1rem;
+    height: 1.1rem;
+    fill: currentColor;
   }
   .dock {
     position: fixed;

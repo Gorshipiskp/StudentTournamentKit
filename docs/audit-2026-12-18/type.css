@@ -1,0 +1,8 @@
+@font-face{font-family:Onest;font-weight:100 900;src:url(assets/onest-latin.woff2) format('woff2');unicode-range:U+0000-03ff,U+2000-FFFF}
+@font-face{font-family:Onest;font-weight:100 900;src:url(assets/onest-cyrillic.woff2) format('woff2');unicode-range:U+0400-052F}
+@font-face{font-family:Oswald;font-weight:100 900;src:url(assets/oswald-latin.woff2) format('woff2');unicode-range:U+0000-03ff,U+2000-FFFF}
+@font-face{font-family:Oswald;font-weight:100 900;src:url(assets/oswald-cyrillic.woff2) format('woff2');unicode-range:U+0400-052F}
+@font-face{font-family:Unbounded;font-weight:100 900;src:url(assets/unbounded-latin.woff2) format('woff2');unicode-range:U+0000-03ff,U+2000-FFFF}
+@font-face{font-family:Unbounded;font-weight:100 900;src:url(assets/unbounded-cyrillic.woff2) format('woff2');unicode-range:U+0400-052F}
+@font-face{font-family:Jet;font-weight:100 900;src:url(assets/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+0000-03ff,U+2000-FFFF}
+@font-face{font-family:Jet;font-weight:100 900;src:url(assets/jetbrains-mono-cyrillic.woff2) format('woff2');unicode-range:U+0400-052F}

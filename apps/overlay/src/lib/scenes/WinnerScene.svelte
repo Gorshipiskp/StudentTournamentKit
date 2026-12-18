@@ -5,8 +5,9 @@
 
   let { data }: { data: OverlayData } = $props();
 
+  const cancelled = $derived(data.match_status === 'cancelled');
   const winner = $derived(
-    data.team_a.score === data.team_b.score
+    cancelled || data.team_a.score === data.team_b.score
       ? null
       : data.team_a.score > data.team_b.score
         ? data.team_a
@@ -20,8 +21,11 @@
     <div class="head">
       <BrandMark {data} />
     </div>
-    <p class="label">Победитель матча</p>
-    {#if winner}
+    <p class="label">{cancelled ? 'Матч закрыт' : 'Победитель матча'}</p>
+    {#if cancelled}
+      <h1>Отменён</h1>
+      <p class="duo">Победителя нет</p>
+    {:else if winner}
       <h1>{winner.name}</h1>
     {:else}
       <h1>Ничья</h1>

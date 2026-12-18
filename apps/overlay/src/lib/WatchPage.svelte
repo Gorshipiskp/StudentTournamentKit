@@ -446,7 +446,7 @@
 
       <div class="controls chrome" class:hidden={!showChrome}>
         {#if mediaMode === 'whep'}
-          <button type="button" class="ctrl" onclick={toggleMute} title="Клавиша M">
+          <button type="button" class="ctrl" class:primary={muted} onclick={toggleMute} title="Клавиша M">
             {muted ? 'Включить звук' : 'Выключить звук'}
             <kbd>M</kbd>
           </button>

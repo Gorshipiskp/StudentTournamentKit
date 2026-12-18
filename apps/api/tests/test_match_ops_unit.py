@@ -129,6 +129,36 @@ def test_start_match_fake_sets_live() -> None:
     assert prod.desired_scene == "ingame"
 
 
+def test_cancelled_match_reopens_before_a_new_start() -> None:
+    from app.application.commands.start_match import (
+        MatchStartError,
+        reopen_match,
+        start_match_live,
+    )
+    from app.domain.match.entities import MATCH_CANCELLED, MATCH_SCHEDULED
+
+    uow = InMemoryUnitOfWork()
+    tid = create_tournament_draft(uow, name="Cup")["tournament_id"]
+    match = create_match(uow, tournament_id=tid, match_id="m_reopen")
+    match.status = MATCH_CANCELLED
+    match.desired_paused = True
+    uow.matches.save(match)
+    try:
+        start_match_live(uow, match_id=match.id, send_load_match=False)
+        raise AssertionError("expected MatchStartError")
+    except MatchStartError as exc:
+        assert exc.code == "terminal"
+    opened = reopen_match(uow, match_id=match.id)
+    assert opened["reopened_from"] == MATCH_CANCELLED
+    assert opened["match"]["status"] == MATCH_SCHEDULED
+    assert opened["match"]["desired_paused"] is False
+    try:
+        reopen_match(uow, match_id=match.id)
+        raise AssertionError("expected MatchStartError")
+    except MatchStartError as exc:
+        assert exc.code == "not_terminal"
+
+
 def test_start_match_live_requires_server() -> None:
     from app.application.commands.start_match import MatchStartError, start_match_live
 

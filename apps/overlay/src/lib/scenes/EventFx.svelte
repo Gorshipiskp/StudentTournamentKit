@@ -248,8 +248,6 @@
       {:else}
         <div class="fx-card">
           {#if shown.kind === 'bomb_planted'}
-            <div class="ring" aria-hidden="true"></div>
-            <div class="ring delay" aria-hidden="true"></div>
             <p class="eyebrow">C4</p>
             <p class="title">{shown.label}</p>
             {#if remaining != null}
@@ -619,18 +617,6 @@
     color: var(--text-muted, #9a948a);
   }
 
-  .ring {
-    position: absolute;
-    inset: -40%;
-    border: 2px solid color-mix(in srgb, var(--accent, #d4a84b) 35%, transparent);
-    border-radius: 50%;
-    animation: ring-pulse 1.4s ease-out infinite;
-  }
-
-  .ring.delay {
-    animation-delay: 0.45s;
-  }
-
   .timer.defuse {
     color: #8ec4f0;
   }
@@ -655,19 +641,7 @@
     display: block;
     height: 100%;
     background: #8ec4f0;
-    box-shadow: 0 0 10px rgba(142, 196, 240, 0.55);
     transition: width 0.05s linear;
-  }
-
-  .pulse-bar {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--accent, #d4a84b), transparent);
-    background-size: 200% 100%;
-    animation: bar-slide 1s linear infinite;
   }
 
   .flash,
@@ -828,26 +802,6 @@
     to {
       opacity: 1;
       transform: translateY(0) scale(1);
-    }
-  }
-
-  @keyframes ring-pulse {
-    from {
-      transform: scale(0.55);
-      opacity: 0.7;
-    }
-    to {
-      transform: scale(1.05);
-      opacity: 0;
-    }
-  }
-
-  @keyframes bar-slide {
-    from {
-      background-position: 100% 0;
-    }
-    to {
-      background-position: -100% 0;
     }
   }
 

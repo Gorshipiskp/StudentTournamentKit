@@ -43,8 +43,6 @@
 
 <section class="scene ingame" aria-label={label}>
   <div class="board" class:paused-on={data.paused}>
-    <div class="glow" aria-hidden="true"></div>
-    <div class="sheen" aria-hidden="true"></div>
     <div class="edge top-rule" aria-hidden="true"></div>
     <div class="edge bot-rule" aria-hidden="true"></div>
 
@@ -129,32 +127,6 @@
     animation: board-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
-  .glow {
-    position: absolute;
-    inset: -40% -10% auto;
-    height: 90%;
-    background: radial-gradient(ellipse at 50% 0%, rgba(212, 168, 75, 0.18), transparent 65%);
-    pointer-events: none;
-    animation: glow-breathe 4.5s ease-in-out infinite;
-  }
-
-  .sheen {
-    position: absolute;
-    top: 0;
-    left: -30%;
-    width: 40%;
-    height: 100%;
-    background: linear-gradient(
-      100deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.07) 45%,
-      transparent 70%
-    );
-    transform: skewX(-18deg);
-    pointer-events: none;
-    animation: board-sheen 5.5s 0.6s ease-in-out infinite;
-  }
-
   .edge {
     position: absolute;
     left: 0;
@@ -179,7 +151,6 @@
       var(--brand-primary, #d4a84b) 50%,
       var(--side-b) 100%
     );
-    box-shadow: 0 0 16px rgba(212, 168, 75, 0.35);
     transform: scaleX(0.2);
     animation: rule-expand 0.75s 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
@@ -213,8 +184,6 @@
     height: 0.38rem;
     border-radius: 50%;
     background: var(--danger, #d48484);
-    box-shadow: 0 0 10px rgba(212, 132, 132, 0.7);
-    animation: ov-pulse 1.1s ease-in-out infinite;
   }
 
   .tour {
@@ -279,13 +248,11 @@
   .side.a .slot {
     color: var(--side-a);
     border-color: color-mix(in srgb, var(--side-a) 45%, transparent);
-    box-shadow: 0 0 12px var(--side-a-soft);
   }
 
   .side.b .slot {
     color: var(--side-b);
     border-color: color-mix(in srgb, var(--side-b) 45%, transparent);
-    box-shadow: 0 0 12px var(--side-b-soft);
   }
 
   .team {
@@ -423,40 +390,11 @@
     }
   }
 
-  @keyframes board-sheen {
-    0%,
-    70%,
-    100% {
-      transform: translateX(0) skewX(-18deg);
-      opacity: 0;
-    }
-    78% {
-      opacity: 1;
-    }
-    92% {
-      transform: translateX(280%) skewX(-18deg);
-      opacity: 0;
-    }
-  }
-
-  @keyframes glow-breathe {
-    0%,
-    100% {
-      opacity: 0.7;
-    }
-    50% {
-      opacity: 1;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .board,
     .top-rule,
     .bot-rule,
-    .under,
-    .sheen,
-    .glow,
-    .live-dot {
+    .under {
       animation: none !important;
     }
 

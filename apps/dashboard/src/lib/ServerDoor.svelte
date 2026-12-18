@@ -281,11 +281,19 @@
 </script>
 
 <div class="door">
-  <p class="hint muted">
-    {#if source === 'chosen'}
-      Пускаем выбранные команды, персонал и гостей этого матча. Тренер сам не проходит.
+  <p class="status-line" role="status">
+    {#if duel}
+      Дуэль {duel}
     {:else}
-      Команды ещё не выбраны — пускаем тех, кто стоит в сетке, плюс персонал и гости.
+      Дуэль не выбрана
+    {/if}
+    ·
+    {#if narrow}
+      на сервер пускаем только названную пару
+    {:else if source === 'chosen'}
+      пускаем выбранные команды
+    {:else}
+      пускаем команды из сетки
     {/if}
   </p>
   {#if missing.length}
@@ -335,17 +343,7 @@
     </button>
   </div>
 
-  <p class="hint muted">
-    {#if duel}
-      Сейчас пишем в дуэль {duel}.
-    {:else}
-      Номер дуэли не выбран. Раунды никуда не пишутся.
-    {/if}
-    {#if narrow}
-      Дверь узкая: только названная пара, персонал и гости не из этих команд.
-    {/if}
-  </p>
-  <div class="row">
+  <div class="row duel-pick" aria-label="Номер дуэли">
     {#each [1, 2, 3] as number (number)}
       <button
         type="button"
@@ -462,6 +460,15 @@
 
 <style>
   .hint,
+  .status-line,
+  .warn {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .status-line {
+    font-weight: 650;
+  }
   .warn,
   .status {
     margin: 0.35rem 0;

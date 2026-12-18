@@ -26,6 +26,8 @@ public sealed partial class StkBridgePlugin : BasePlugin
     private CommandListener? _commands;
     private CancellationTokenSource? _heartbeatCts;
     private int _loadoutPushBusy;
+    private string _phase = "live";
+    private object? _roster;
 
     public override void Load(bool hotReload)
     {
@@ -75,23 +77,14 @@ public sealed partial class StkBridgePlugin : BasePlugin
             Logger.LogWarning(ex, "Command listener failed to start (firewall / URL ACL?). Stub continues.");
         }
 
-        // CSS game events — https://docs.cssharp.dev/examples/WithGameEventHandlers.html
+        // Hurt, pickup, bomb, and death hooks abort this game build inside the runtime.
         RegisterEventHandler<EventRoundStart>(OnRoundStart);
         RegisterEventHandler<EventRoundEnd>(OnRoundEnd);
         RegisterEventHandler<EventRoundMvp>(OnRoundMvp);
-        RegisterEventHandler<EventBombPlanted>(OnBombPlanted);
-        RegisterEventHandler<EventBombBegindefuse>(OnBombBeginDefuse);
-        RegisterEventHandler<EventBombAbortdefuse>(OnBombAbortDefuse);
-        RegisterEventHandler<EventBombDefused>(OnBombDefused);
-        RegisterEventHandler<EventBombExploded>(OnBombExploded);
-        RegisterEventHandler<EventItemPickup>(OnItemPickup);
-        RegisterEventHandler<EventItemPurchase>(OnItemPurchase);
-        RegisterEventHandler<EventPlayerDeath>(OnPlayerDeath);
-        RegisterEventHandler<EventPlayerHurt>(OnPlayerHurt);
         RegisterListener<Listeners.OnClientAuthorized>(OnClientAuthorized);
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         Logger.LogInformation(
-            "Registered CSS handlers: RoundStart/End/Mvp, Bomb+AbortDefuse, ItemPickup/Purchase, PlayerDeath/Hurt, OnClientAuthorized, OnMapStart");
+            "Registered CSS handlers: RoundStart/End/Mvp, OnClientAuthorized, OnMapStart");
         Logger.LogInformation("RCON/console: stk_help · stk_matchid · stk_status (SERVER_ONLY, not chat)");
 
         _heartbeatCts = new CancellationTokenSource();
@@ -448,20 +441,23 @@ public sealed partial class StkBridgePlugin : BasePlugin
 
     private void OnClientAuthorized(int playerSlot, SteamID steamId)
     {
-        try
+        var id64 = steamId.SteamId64.ToString();
+        Server.NextFrame(() =>
         {
-            var player = Utilities.GetPlayerFromSlot(playerSlot);
-            if (player is null || !player.IsValid)
-                return;
-            var id64 = steamId.SteamId64.ToString();
-            if (!_live.Allowlist.ShouldKickConnecting(player.IsBot, isHltv: false, id64))
-                return;
-            KickPlayer(player, id64);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "allowlist connect check failed");
-        }
+            try
+            {
+                var player = Utilities.GetPlayerFromSlot(playerSlot);
+                if (player is null || !player.IsValid)
+                    return;
+                if (!_live.Allowlist.ShouldKickConnecting(player.IsBot, isHltv: false, id64))
+                    return;
+                KickPlayer(player, id64);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "allowlist connect check failed");
+            }
+        });
     }
 
     private void KickUnauthorizedConnected()
@@ -602,18 +598,22 @@ public sealed partial class StkBridgePlugin : BasePlugin
             {
                 if (_heartbeat is not null)
                 {
-                    object? players = null;
-                    try
+                    var gate = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    Server.NextFrame(() =>
                     {
-                        var rows = GamePlayerReader.Read();
-                        _live.ObservePlayers(rows);
-                        players = rows;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogDebug(ex, "heartbeat roster read failed");
-                    }
-
+                        try
+                        {
+                            RememberLiveState();
+                            gate.TrySetResult(_roster);
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.LogDebug(ex, "heartbeat roster read failed");
+                            gate.TrySetResult(null);
+                        }
+                    });
+                    var finished = await Task.WhenAny(gate.Task, Task.Delay(2000, ct)).ConfigureAwait(false);
+                    var players = finished == gate.Task ? await gate.Task.ConfigureAwait(false) : _roster;
                     await _heartbeat.SendOnceAsync(players, ct).ConfigureAwait(false);
                 }
             }
@@ -637,18 +637,23 @@ public sealed partial class StkBridgePlugin : BasePlugin
         }
     }
 
+    private void RememberLiveState()
+    {
+        var (scoreA, scoreB) = GameScoreReader.ReadCtTScores();
+        var map = GameScoreReader.CurrentMap();
+        var phase = GameScoreReader.DisplayPhase();
+        var round = GameScoreReader.DisplayRound(scoreA, scoreB);
+        _live.Observe(round, scoreA, scoreB, phase, map);
+        _phase = phase;
+        var rows = GamePlayerReader.Read();
+        _roster = rows;
+        _live.ObservePlayers(rows);
+    }
+
     private TimeSpan NextHeartbeatDelay()
     {
-        try
-        {
-            var phase = GameScoreReader.DisplayPhase();
-            if (phase is "freeze" or "buy")
-                return TimeSpan.FromSeconds(1);
-        }
-        catch
-        {
-            // keep configured interval
-        }
+        if (_phase is "freeze" or "buy")
+            return TimeSpan.FromSeconds(1);
 
         return TimeSpan.FromSeconds(Math.Max(5, _config.HeartbeatIntervalSeconds));
     }

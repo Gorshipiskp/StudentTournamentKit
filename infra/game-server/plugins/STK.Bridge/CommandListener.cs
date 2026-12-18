@@ -435,20 +435,23 @@ public sealed class CommandListener : IAsyncDisposable
 
     private object BuildStubSnapshot()
     {
-        // Always refresh from live CS2 before GetSnapshot (warmup resets round to 0).
-        var (scoreA, scoreB) = GameScoreReader.ReadCtTScores();
-        var map = GameScoreReader.CurrentMap();
-        var phase = GameScoreReader.DisplayPhase();
-        var round = GameScoreReader.DisplayRound(scoreA, scoreB);
-        _live.Observe(round, scoreA, scoreB, phase, map);
-        try
+        // HTTP thread. Entity reads happen on the server tick, or we keep the last roster.
+        GameThread.Run(() =>
         {
-            _live.ObservePlayers(GamePlayerReader.Read());
-        }
-        catch
-        {
-            // keep last roster
-        }
+            var (scoreA, scoreB) = GameScoreReader.ReadCtTScores();
+            var map = GameScoreReader.CurrentMap();
+            var phase = GameScoreReader.DisplayPhase();
+            var round = GameScoreReader.DisplayRound(scoreA, scoreB);
+            _live.Observe(round, scoreA, scoreB, phase, map);
+            try
+            {
+                _live.ObservePlayers(GamePlayerReader.Read());
+            }
+            catch
+            {
+                // keep last roster
+            }
+        }, TimeSpan.FromMilliseconds(500));
         return _live.Snapshot(_config.MatchId, _config.ServerId, _sequence.Current);
     }
 

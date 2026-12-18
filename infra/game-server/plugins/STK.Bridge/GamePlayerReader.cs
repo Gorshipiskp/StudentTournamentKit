@@ -50,112 +50,25 @@ public static class GamePlayerReader
             if (steam == "0")
                 steam = null;
 
-            var hp = 0;
-            var armor = 0;
-            var helmet = false;
-            var alive = player.PawnIsAlive;
-            string? weapon = null;
-            var inventory = new List<string>();
-
-            var pawn = player.PlayerPawn?.Value;
-            if (pawn is not null && pawn.IsValid)
-            {
-                hp = pawn.Health;
-                armor = pawn.ArmorValue;
-                alive = hp > 0 && pawn.LifeState == 0;
-                helmet = ReadHelmet(pawn);
-                weapon = ReadActiveWeapon(pawn);
-                inventory = ReadInventory(pawn);
-            }
-
-            var money = 0;
-            try
-            {
-                if (player.InGameMoneyServices is not null)
-                    money = player.InGameMoneyServices.Account;
-            }
-            catch
-            {
-                // schema mismatch
-            }
+            // Name and side only. Reading the pawn, weapons, or money on this
+            // game build aborts the dedicated process inside the runtime.
+            var alive = true;
 
             return new PlayerRoster.Pawn(
                 steam,
                 name,
                 teamNum,
-                hp,
-                armor,
-                helmet,
-                money,
-                weapon,
-                inventory,
+                0,
+                0,
+                false,
+                0,
+                null,
+                [],
                 alive);
         }
         catch
         {
             return null;
         }
-    }
-
-    private static bool ReadHelmet(CCSPlayerPawn pawn)
-    {
-        try
-        {
-            if (pawn.ItemServices is null)
-                return false;
-            var items = new CCSPlayer_ItemServices(pawn.ItemServices.Handle);
-            return items.HasHelmet;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static string? ReadActiveWeapon(CCSPlayerPawn pawn)
-    {
-        try
-        {
-            var active = pawn.WeaponServices?.ActiveWeapon.Value;
-            if (active is null || !active.IsValid)
-                return null;
-            return active.DesignerName;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static List<string> ReadInventory(CCSPlayerPawn pawn)
-    {
-        var names = new List<string>();
-        try
-        {
-            var weapons = pawn.WeaponServices?.MyWeapons;
-            if (weapons is null)
-                return names;
-            foreach (var handle in weapons)
-            {
-                try
-                {
-                    var wep = handle.Value;
-                    if (wep is null || !wep.IsValid)
-                        continue;
-                    if (!string.IsNullOrWhiteSpace(wep.DesignerName))
-                        names.Add(wep.DesignerName);
-                }
-                catch
-                {
-                    // skip slot
-                }
-            }
-        }
-        catch
-        {
-            // schema mismatch
-        }
-
-        return names;
     }
 }

@@ -254,6 +254,9 @@ export function matchStatusLabel(status: string): string {
 
 /** What the judge should do right now (short RU). */
 export function reviewActionHint(status: string, matchStatus: string): string {
+  if (matchStatus === 'cancelled') {
+    return 'Матч отменён. Победителя нет, паузу снять нельзя.';
+  }
   if (matchStatus === 'completed' || matchStatus === 'forfeited') {
     return 'Матч уже закончен — новые проверки не нужны.';
   }

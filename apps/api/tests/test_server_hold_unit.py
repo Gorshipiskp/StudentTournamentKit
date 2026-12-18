@@ -24,7 +24,7 @@ from app.application.commands.server_hold import (
 from app.domain.identity.caps import CAP_COMMENTATOR_WATCH, CAP_DIRECTOR_CONTROL, CAP_JUDGE_REVIEW, CAP_OVERLAY_READ
 from app.domain.identity.entities import InviteSession
 from app.domain.identity.organizer import OrganizerSession
-from app.domain.production.entities import AGENT_CONNECTED, SCENE_BREAK, SCENE_WAITING
+from app.domain.production.entities import AGENT_CONNECTED, SCENE_BREAK, SCENE_WAITING, SCENE_WINNER
 from app.infrastructure.adapters.cs2.command_client import CommandAck
 from app.infrastructure.security.session_token import issue_session_token
 from app.presentation.http.deps.director_auth import DirectorAuthError, authorize_director_control, authorize_server_pause
@@ -168,6 +168,10 @@ def test_cancel_has_no_winner_and_a_second_press_does_nothing() -> None:
     assert first["duplicate"] is False
     assert first["match"]["status"] == "cancelled"
     assert first["match"]["score"] == {"team_a": 4, "team_b": 2}
+    assert first["scene"] == SCENE_WINNER
+    picture = uow.production.get(match.id)
+    assert picture is not None
+    assert picture.desired_scene == SCENE_WINNER
     kinds = [kind for kind, _payload in net.calls]
     assert "PauseMatch" in kinds
     spec = [payload for kind, payload in net.calls if kind == "MoveToSpectator"]
@@ -176,7 +180,18 @@ def test_cancel_has_no_winner_and_a_second_press_does_nothing() -> None:
     again = cancel_match(uow, match_id=match.id, actor_type="director", transport=net)
     assert again["duplicate"] is True
     assert again["winner"] is None
+    assert again["scene"] == SCENE_WINNER
     assert len(net.calls) == sent
+
+
+def test_resume_after_cancel_does_not_unpause() -> None:
+    uow = InMemoryUnitOfWork()
+    match = _match(uow)
+    cancel_match(uow, match_id=match.id, actor_type="director", transport=_Net())
+    net = _Net()
+    with pytest.raises(ValueError, match="паузу снять нельзя"):
+        resume_server(uow, match_id=match.id, transport=net)
+    assert net.ids == []
 
 
 def test_a_kick_keeps_the_staff_list_and_refuses_a_bot() -> None:

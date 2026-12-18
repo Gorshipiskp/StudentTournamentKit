@@ -108,8 +108,10 @@
     <img class="brand-logo" src={branding!.logo_url!} alt="" />
   {/if}
 
-  {#key layoutScene}
-    {#if layoutScene === 'waiting'}
+  {#key data.match_status === 'cancelled' ? 'cancelled' : layoutScene}
+    {#if data.match_status === 'cancelled'}
+      <WinnerScene {data} />
+    {:else if layoutScene === 'waiting'}
       <WaitingScene {data} />
     {:else if layoutScene === 'intro'}
       <IntroScene {data} />
@@ -127,8 +129,10 @@
   {/key}
 
   <SeriesChrome {data} mode="notice" />
-  <EventFx fx={liveFx} />
-  <ActionFeed action={liveAction} />
+  {#if data.match_status !== 'cancelled'}
+    <EventFx fx={liveFx} />
+    <ActionFeed action={liveAction} />
+  {/if}
   <SceneShutter
     phase={shutter.phase}
     fromScene={shutter.fromScene}
@@ -274,7 +278,6 @@
     font-size: 0.7rem;
     opacity: 0.9;
     z-index: 2;
-    animation: ov-pulse 1.4s ease-in-out infinite;
   }
 
   .scene-chip {

@@ -25,6 +25,7 @@ from app.application.commands.apply_overlay_fx import apply_overlay_fx
 from app.application.commands.staff_links import create_match_staff_links
 from app.application.commands.start_match import (
     MatchStartError,
+    reopen_match,
     start_match_fake,
     start_match_live,
 )
@@ -425,6 +426,23 @@ def post_match_start(match_id: str, _session: RequireOrganizer) -> dict[str, Any
     return result
 
 
+@router.post("/{match_id}/reopen")
+def post_match_reopen(match_id: str, _session: RequireOrganizer) -> dict[str, Any]:
+    """Open a cancelled, finished, or forfeited match again. Organizer only."""
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            result = reopen_match(
+                uow,
+                match_id=match_id,
+                correlation_id=get_correlation_id() or None,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except MatchStartError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return result
+
+
 @router.post("/{match_id}/start-live")
 def post_match_start_live(
     match_id: str,
@@ -645,23 +663,33 @@ def authorize_series_writer(
     raw = _series_bearer(authorization)
     try:
         principal = authorize_director_control(raw, match_id)
-    except DirectorAuthError:
+    except DirectorAuthError as exc:
         principal = None
+        director_error: DirectorAuthError | None = exc
+    else:
+        director_error = None
     if isinstance(principal, OrganizerSession):
         return principal
     if isinstance(principal, InviteSession):
         _invite_still_live(principal)
         return principal
-    if action not in {"void", "reset"}:
-        raise HTTPException(status_code=403, detail=f"missing capabilities: {CAP_JUDGE_REVIEW}")
-    try:
-        session = parse_session_token(raw)
-    except ValueError as exc:
-        raise HTTPException(status_code=401, detail="invalid session") from exc
-    if not session.requires_match(match_id) or not session.has_cap(CAP_JUDGE_REVIEW):
-        raise HTTPException(status_code=403, detail=f"missing capabilities: {CAP_JUDGE_REVIEW}")
-    _invite_still_live(session)
-    return session
+    # A broken login is not a missing judge right. Only a real judge session
+    # may undo a round or reset a duel that has not started.
+    if action in {"void", "reset"}:
+        try:
+            session = parse_session_token(raw)
+        except ValueError as exc:
+            if director_error is not None:
+                raise HTTPException(
+                    status_code=director_error.status, detail=director_error.message
+                ) from exc
+            raise HTTPException(status_code=401, detail="invalid session") from exc
+        if session.requires_match(match_id) and session.has_cap(CAP_JUDGE_REVIEW):
+            _invite_still_live(session)
+            return session
+    if director_error is not None and director_error.status != 403:
+        raise HTTPException(status_code=director_error.status, detail=director_error.message)
+    raise HTTPException(status_code=403, detail=f"missing capabilities: {CAP_JUDGE_REVIEW}")
 
 
 @router.post("/{match_id}/series")

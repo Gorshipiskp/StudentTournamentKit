@@ -48,6 +48,12 @@ def test_commentator_cannot_undo_a_round() -> None:
     assert exc.value.status_code == 403
 
 
+def test_broken_login_is_not_a_missing_judge_right() -> None:
+    with pytest.raises(HTTPException) as exc:
+        authorize_series_writer("Bearer not-a-token", "m_duel", "start")
+    assert exc.value.status_code == 401
+
+
 def test_missing_bearer_is_refused() -> None:
     with pytest.raises(HTTPException) as exc:
         authorize_series_writer(None, "m_duel", "round")

@@ -4,6 +4,7 @@
     fetchWhipPublish,
     getMatchHealth,
     getMatchPublic,
+    getProduction,
     postServer,
     postServerCancel,
     startMatch,
@@ -34,6 +35,8 @@
   let joinError = $state<string | null>(null);
   let doorReload = $state(0);
   let cancelArmed = $state(false);
+  let gamePaused = $state(false);
+  let onBreak = $state(false);
 
   $effect(() => {
     void refreshStatus(matchId);
@@ -64,6 +67,13 @@
       scoreA = String(m.score?.team_a ?? 0);
       scoreB = String(m.score?.team_b ?? 0);
       roundNo = String(m.round ?? 0);
+      gamePaused = !!(m.actual_paused || m.desired_paused);
+      try {
+        const picture = await getProduction(id);
+        onBreak = picture.desired.scene === 'break';
+      } catch {
+        /* картинка эфира неизвестна, пауза уже прочитана */
+      }
     } catch {
       status = '?';
     }
@@ -105,7 +115,11 @@
     busy = true;
     try {
       const data = await postServerCancel(matchId);
-      toastOk(data.duplicate ? 'Матч уже отменён' : 'Матч отменён. Победителя нет.');
+      toastOk(
+        data.duplicate
+          ? 'Матч уже отменён'
+          : 'Матч отменён. На эфире карточка без победителя, паузу снять нельзя.',
+      );
       cancelArmed = false;
       if (data.match?.status) status = data.match.status;
     } catch (e) {
@@ -124,6 +138,10 @@
         toastErr('Сервер не ответил');
         return;
       }
+      if (action === 'break' || action === 'pause') gamePaused = true;
+      if (action === 'return' || action === 'resume') gamePaused = false;
+      if (action === 'break') onBreak = true;
+      if (action === 'return') onBreak = false;
       if (action === 'break') {
         toastOk(data.scene_live ? 'Перерыв. Игра стоит.' : 'Игра стоит. Картинка в OBS не сменилась.');
       } else if (action === 'return') {
@@ -450,17 +468,27 @@
 
   <section class="step" aria-label="Сервер">
     <h4 class="step-h display">Сервер</h4>
-    <p class="hint muted">
-      Пауза останавливает игру. Перерыв ещё просит картинку «перерыв». Если OBS молчит, игра всё равно стоит.
-    </p>
+    {#if status !== 'cancelled'}
+      <p class="hint muted">Перерыв ставит игру и просит картинку «перерыв».</p>
+    {/if}
     <div class="launch-grid">
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('pause')}>Пауза</button>
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('resume')}>Снять паузу</button>
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('break')}>Перерыв</button>
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('return')}>Вернуть игру</button>
-      <button type="button" class="btn btn-ghost" disabled={busy} onclick={onCancel}>
-        {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
-      </button>
+      {#if status === 'cancelled'}
+        <p class="hint">Матч отменён. Паузу снять нельзя, победителя нет.</p>
+      {:else}
+        {#if gamePaused}
+          <button type="button" class="btn btn-primary" disabled={busy} onclick={() => onServer('resume')}>Возобновить матч</button>
+        {:else}
+          <button type="button" class="btn btn-primary" disabled={busy} onclick={() => onServer('pause')}>Приостановить матч</button>
+        {/if}
+        {#if onBreak}
+          <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('return')}>Вернуть игру</button>
+        {:else}
+          <button type="button" class="btn btn-ghost" disabled={busy} onclick={() => onServer('break')}>Перерыв</button>
+        {/if}
+        <button type="button" class="btn btn-ghost" disabled={busy} onclick={onCancel}>
+          {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
+        </button>
+      {/if}
     </div>
   </section>
 

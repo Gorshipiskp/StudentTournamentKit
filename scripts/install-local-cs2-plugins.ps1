@@ -1,7 +1,8 @@
-# install-local-cs2-plugins.ps1 - Metamod + CSS + MatchZy + STK.Bridge on @owner Windows CS2 DS
+# install-local-cs2-plugins.ps1 - Metamod + CSS + STK.Bridge on @owner Windows CS2 DS
+# MatchZy is not installed: it calls game entities off the server tick and kills this CS2 build.
 # Usage:
 #   .\scripts\install-local-cs2-plugins.ps1
-#   .\scripts\install-local-cs2-plugins.ps1 -Cs2Root "Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive"
+#   .\scripts\install-local-cs2-plugins.ps1 -Cs2Root "Z:\cs2_dedicated_server"
 
 param(
   [string]$Cs2Root = $env:CS2_INSTALL_DIR
@@ -10,7 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not $Cs2Root) {
-  $Cs2Root = "Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive"
+  $Cs2Root = "Z:\cs2_dedicated_server"
 }
 
 $CsgoDir = Join-Path $Cs2Root "game\csgo"
@@ -21,9 +22,8 @@ $BridgeOut = Join-Path $BridgeProject "bin\Release\net8.0"
 $BridgePlugins = Join-Path $CsgoDir "addons\counterstrikesharp\plugins\STK.Bridge"
 $TempDir = Join-Path $env:TEMP "stk-cs2-plugins-install"
 
-$MetamodUrl = "https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1410-windows.zip"
-$CssUrl = "https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v1.0.371/counterstrikesharp-with-runtime-windows-1.0.371.zip"
-$MatchZyUrl = "https://github.com/shobhit-pathak/MatchZy/releases/download/0.8.15/MatchZy-0.8.15.zip"
+$MetamodUrl = "https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1483-windows.zip"
+$CssUrl = "https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v1.0.379/counterstrikesharp-with-runtime-windows-1.0.379.zip"
 
 function Write-Step($msg) { Write-Host "`n== $msg ==" -ForegroundColor Cyan }
 function Ensure-Dir($path) { if (-not (Test-Path $path)) { New-Item -ItemType Directory -Path $path -Force | Out-Null } }
@@ -50,7 +50,21 @@ function Expand-ZipToCsgo($zipPath) {
 }
 
 function Patch-GameInfo {
-  if (-not (Test-Path $GameInfo)) { throw "Missing gameinfo.gi: $GameInfo" }
+  if (-not (Test-Path $GameInfo)) {
+    $restore = @(
+      "$GameInfo.stk-pending",
+      "$GameInfo.STK-FIXED"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $restore) {
+      $bak = Get-ChildItem -Path (Split-Path $GameInfo -Parent) -Filter "gameinfo.gi.bak-stk*" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+      if ($bak) { $restore = $bak.FullName }
+    }
+    if (-not $restore) { throw "Missing gameinfo.gi: $GameInfo" }
+    Copy-Item $restore $GameInfo -Force
+    Write-Host "  restored gameinfo.gi from $(Split-Path $restore -Leaf)"
+  }
   $content = Get-Content $GameInfo -Raw
   if ($content -match 'Game\s+csgo/addons/metamod') {
     Write-Host "  gameinfo.gi already has metamod path"
@@ -91,11 +105,20 @@ function Build-Bridge {
 
 function Install-Bridge {
   Ensure-Dir $BridgePlugins
-  $files = @("STK.Bridge.dll", "STK.Bridge.deps.json", "STK.Bridge.pdb", "config.json")
-  foreach ($f in $files) {
+  foreach ($f in @("STK.Bridge.dll", "STK.Bridge.deps.json")) {
     $src = Join-Path $BridgeOut $f
     if (-not (Test-Path $src)) { throw "Missing build artifact: $src" }
     Copy-Item $src (Join-Path $BridgePlugins $f) -Force
+  }
+  foreach ($f in @("STK.Bridge.pdb", "STK.Bridge.runtimeconfig.json")) {
+    $src = Join-Path $BridgeOut $f
+    if (Test-Path $src) { Copy-Item $src (Join-Path $BridgePlugins $f) -Force }
+  }
+  # config.json on the server holds the live secret. The launch script writes it.
+  $cfg = Join-Path $BridgePlugins "config.json"
+  if (-not (Test-Path $cfg)) {
+    $srcCfg = Join-Path $BridgeOut "config.json"
+    if (Test-Path $srcCfg) { Copy-Item $srcCfg $cfg -Force }
   }
   Write-Host "  STK.Bridge -> $BridgePlugins"
 }
@@ -105,28 +128,24 @@ if (-not (Test-Path $CsgoDir)) { throw "CS2 csgo dir not found: $CsgoDir" }
 Ensure-Dir (Join-Path $CsgoDir "addons")
 Ensure-Dir $TempDir
 
-Write-Step "1/5 Metamod:Source 2.0 (build 1410)"
+Write-Step "1/4 Metamod:Source 2.0 (build 1483)"
 Download-File $MetamodUrl (Join-Path $TempDir "metamod.zip")
 Expand-ZipToCsgo (Join-Path $TempDir "metamod.zip")
 
-Write-Step "2/5 CounterStrikeSharp 1.0.371 with-runtime Windows"
+Write-Step "2/4 CounterStrikeSharp 1.0.379 with-runtime Windows"
 Download-File $CssUrl (Join-Path $TempDir "css.zip")
 Expand-ZipToCsgo (Join-Path $TempDir "css.zip")
 
-Write-Step "3/5 MatchZy 0.8.15 plugin only"
-Download-File $MatchZyUrl (Join-Path $TempDir "matchzy.zip")
-Expand-ZipToCsgo (Join-Path $TempDir "matchzy.zip")
-
-Write-Step "4/5 gameinfo.gi"
+Write-Step "3/4 gameinfo.gi"
 Patch-GameInfo
 
-Write-Step "5/5 STK.Bridge"
+Write-Step "4/4 STK.Bridge"
 Build-Bridge
 Install-Bridge
 
 Write-Host ""
 Write-Host "INSTALL OK" -ForegroundColor Green
-Write-Host "Versions: Metamod git1410 | CSS 1.0.371 | MatchZy 0.8.15 | STK.Bridge 0.3.11 local build"
+Write-Host "Versions: Metamod git1483 | CSS 1.0.379 | STK.Bridge 0.3.13 local build"
 Write-Host ""
 Write-Host "Next:"
 Write-Host "  1) Restart server: start-dedicated-competitive.bat"
@@ -134,4 +153,4 @@ Write-Host "  2) Console: meta list"
 Write-Host "  3) Edit STK.Bridge config.json WebhookSecret to match .env CS2_WEBHOOK_SECRET"
 Write-Host "  4) Platform API up - register game-server - see infra/game-server/README.md"
 Write-Host ""
-Write-Host "Note: copy STK.Bridge.dll after each rebuild (0.3.11). DS must restart to load a new DLL."
+Write-Host "Note: copy STK.Bridge.dll after each rebuild (0.3.13). DS must restart to load a new DLL."

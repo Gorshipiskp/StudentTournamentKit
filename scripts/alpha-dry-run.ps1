@@ -1,4 +1,4 @@
-# STK Tournament Alpha — Fake E2E dry-run orchestration (TZ007)
+# STK Tournament Alpha - Fake E2E dry-run orchestration (TZ007)
 # Composes verify.ps1 + preconditions + human checklist. Does not automate UI or live CS2/Twitch.
 param(
     # Optional: alembic upgrade head (needs MySQL reachable from apps/api env)
@@ -26,7 +26,7 @@ $EnvFile = Join-Path $Root ".env"
 $EnvExample = Join-Path $Root ".env.example"
 if (-not (Test-Path $EnvFile)) {
     if (Test-Path $EnvExample) {
-        Write-Host "No .env — copying .env.example (dev placeholders)" -ForegroundColor Yellow
+        Write-Host "No .env - copying .env.example (dev placeholders)" -ForegroundColor Yellow
         Copy-Item $EnvExample $EnvFile
     }
     else {
@@ -70,7 +70,7 @@ if ($Migrate) {
     $apiDir = Join-Path $Root "apps/api"
     $venvPy = Join-Path $apiDir ".venv/Scripts/python.exe"
     if (-not (Test-Path $venvPy)) {
-        Fail "apps/api/.venv missing — run .\scripts\verify.ps1 once or create venv, then retry -Migrate"
+        Fail "apps/api/.venv missing - run .\scripts\verify.ps1 once or create venv, then retry -Migrate"
     }
     Push-Location $apiDir
     try {
@@ -100,13 +100,13 @@ if (-not $SkipVerify) {
         -Wait -PassThru -NoNewWindow
     if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) {
         $code = if ($null -eq $proc.ExitCode) { 1 } else { $proc.ExitCode }
-        Fail "verify.ps1 failed (exit $code) — fix GATE before Alpha dry-run" $code
+        Fail "verify.ps1 failed (exit $code) - fix GATE before Alpha dry-run" $code
     }
     Write-Host "OK verify"
 }
 else {
     Write-Host ""
-    Write-Host "[verify] SKIPPED (-SkipVerify) — not valid for owner acceptance" -ForegroundColor Yellow
+    Write-Host "[verify] SKIPPED (-SkipVerify) - not valid for owner acceptance" -ForegroundColor Yellow
 }
 
 # --- Soft probe: API health (warn only) ---
@@ -121,7 +121,7 @@ try {
     }
 }
 catch {
-    Write-Host "API not up yet — start stack before human steps (see below)" -ForegroundColor Yellow
+    Write-Host "API not up yet - start stack before human steps (see below)" -ForegroundColor Yellow
 }
 
 # --- Human steps (owner / operator) ---

@@ -171,7 +171,13 @@
     busy = true;
     try {
       const data = await postServerCancel(matchId, controlToken(matchId));
-      toastOk(data.duplicate ? 'Матч уже отменён' : 'Матч отменён. Победителя нет.');
+      toastOk(
+        data.duplicate
+          ? 'Матч уже отменён'
+          : data.scene_live
+            ? 'Матч отменён. На эфире карточка без победителя.'
+            : 'Матч отменён. Картинка сменится, когда программа режиссёра на связи.',
+      );
       cancelArmed = false;
       void refresh();
     } catch (e) {
@@ -414,6 +420,7 @@
     };
   });
 
+  const gamePaused = $derived(!!(match?.actual_paused || match?.desired_paused));
   const desired = $derived(production?.desired.scene ?? '—');
   const actual = $derived(production?.actual.scene ?? '—');
   const delaySeconds = $derived(match?.configured_broadcast_delay_seconds ?? null);
@@ -483,6 +490,9 @@
     }
     if (health && !obsOk) {
       return 'Дальше: откройте OBS и включите удалённое управление. Без этого сцены не переключатся.';
+    }
+    if (match?.status === 'cancelled') {
+      return 'Матч отменён. На эфире карточка без победителя. Паузу на сервере снять нельзя.';
     }
     if (match?.status === 'completed' || match?.status === 'forfeited') {
       return 'Матч закончен. Можно нажать «Победитель» или оставить текущую сцену.';
@@ -586,6 +596,7 @@
         <p class="callout judge" role="status">Судья: {match.judge_banner}</p>
       {/if}
 
+      <div class="desk-steps">
       <section class="scenes" aria-label="Сцена эфира">
         <h2>Какая картина на эфире</h2>
         <div class="scene-row">
@@ -594,7 +605,7 @@
               type="button"
               class="scene-btn"
               class:active={desired === scene}
-              disabled={busy || !canControl}
+              disabled={busy || !canControl || desired === scene}
               onclick={() => setScene(scene)}
             >
               <span class="k" aria-hidden="true">{i + 1}</span>
@@ -602,21 +613,39 @@
             </button>
           {/each}
         </div>
-        <p class="hint muted">Клавиши 1–6 — то же, что кнопки. Картина в OBS меняется через программу на этом компьютере.</p>
+        <p class="hint muted">Подсвечена картина, которая сейчас на эфире. Клавиши 1–6 делают то же самое.</p>
       </section>
 
       <section class="server" aria-label="Сервер">
         <h2>Сервер</h2>
         <div class="server-row">
-          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('pause')}>Пауза</button>
-          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('resume')}>Снять паузу</button>
-          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('break')}>Перерыв</button>
-          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('return')}>Вернуть игру</button>
-          <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={cancelMatch}>
-            {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
-          </button>
+          {#if match?.status === 'cancelled'}
+            <p class="hint">Матч отменён. Паузу снять нельзя, победителя нет.</p>
+          {:else}
+            {#if gamePaused}
+              <button type="button" class="scene-btn hold" disabled={busy || !canControl} onclick={() => setServer('resume')}>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                Возобновить матч
+              </button>
+            {:else}
+              <button type="button" class="scene-btn hold" disabled={busy || !canControl} onclick={() => setServer('pause')}>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+                Приостановить матч
+              </button>
+            {/if}
+            {#if desired === 'break'}
+              <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('return')}>Вернуть игру</button>
+            {:else}
+              <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={() => setServer('break')}>Перерыв</button>
+            {/if}
+            <button type="button" class="scene-btn" disabled={busy || !canControl} onclick={cancelMatch}>
+              {cancelArmed ? 'Да, отменить без победителя' : 'Отменить матч'}
+            </button>
+          {/if}
         </div>
-        <p class="hint muted">Пауза останавливает игру. Перерыв ещё просит картинку «перерыв». Если OBS молчит, игра всё равно стоит.</p>
+        {#if match?.status !== 'cancelled'}
+          <p class="hint muted">Перерыв ставит игру на паузу и просит картинку «перерыв».</p>
+        {/if}
       </section>
 
       <section class="door-block" aria-label="Кого пускаем на сервер">
@@ -625,6 +654,7 @@
       </section>
 
       <SeriesCard {matchId} token={controlToken(matchId)} />
+      </div>
 
       <section class="cards-mode" aria-label="Карточки игроков">
         <h2>Карточки игроков</h2>
@@ -982,6 +1012,18 @@
     font-weight: 600;
     font-size: 0.92rem;
     cursor: pointer;
+  }
+  .scene-btn.hold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-width: 14rem;
+  }
+  .ico {
+    width: 1.05rem;
+    height: 1.05rem;
+    fill: currentColor;
   }
   .scene-btn:hover:not(:disabled) {
     background: var(--bg-hover);

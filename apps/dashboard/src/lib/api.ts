@@ -10,6 +10,7 @@ export type MatchPublic = {
   phase: string | null;
   judge_banner: string | null;
   actual_paused: boolean;
+  desired_paused?: boolean;
   /** Desired Twitch delay (tournament settings); not verified OBS actual (F7). */
   configured_broadcast_delay_seconds?: number | null;
   series?: SeriesPublic | null;
@@ -174,12 +175,36 @@ export { SCENES };
 
 const TOKEN_KEY = 'stk_organizer_token';
 
-export function getOrganizerToken(): string | null {
+/** Drop a saved login whose expiry has passed. A dead organizer login must not hide the director link. */
+function readFreshToken(key: string): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const token = localStorage.getItem(key);
+    if (!token) return null;
+    if (!bearerStillFresh(token)) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return token;
   } catch {
     return null;
   }
+}
+
+function bearerStillFresh(token: string): boolean {
+  const body = token.split('.')[1];
+  if (!body) return false;
+  try {
+    const padded = body.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (body.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return true;
+    return payload.exp * 1000 > Date.now() + 5_000;
+  } catch {
+    return false;
+  }
+}
+
+export function getOrganizerToken(): string | null {
+  return readFreshToken(TOKEN_KEY);
 }
 
 export function setOrganizerToken(token: string | null): void {
@@ -198,11 +223,7 @@ function directorTokenKey(matchId: string): string {
 }
 
 export function getDirectorToken(matchId: string): string | null {
-  try {
-    return localStorage.getItem(directorTokenKey(matchId));
-  } catch {
-    return null;
-  }
+  return readFreshToken(directorTokenKey(matchId));
 }
 
 export function setDirectorToken(matchId: string, token: string | null): void {
@@ -216,9 +237,9 @@ export function setDirectorToken(matchId: string, token: string | null): void {
   }
 }
 
-/** Organizer login (same browser) or director invite for this match. */
+/** Director link for this match, then an organizer login in the same browser. */
 export function controlToken(matchId: string): string | null {
-  return getOrganizerToken() || getDirectorToken(matchId);
+  return getDirectorToken(matchId) || getOrganizerToken();
 }
 
 /** Invite from the address fragment, or from an older ?token= link. */
@@ -723,6 +744,8 @@ export function getMatchPublic(matchId: string) {
     phase: string | null;
     score: { team_a: number; team_b: number };
     round: number;
+    actual_paused?: boolean;
+    desired_paused?: boolean;
   }>(`/api/v1/matches/${encodeURIComponent(matchId)}`, { token: null });
 }
 
@@ -855,7 +878,14 @@ export function postServerRestore(matchId: string, steamId: string, token?: stri
 }
 
 export function postServerCancel(matchId: string, token?: string | null) {
-  return api<{ confirmed: boolean; duplicate: boolean; winner: null; match: MatchPublic }>(
+  return api<{
+    confirmed: boolean;
+    duplicate: boolean;
+    winner: null;
+    scene?: string | null;
+    scene_live?: boolean;
+    match: MatchPublic;
+  }>(
     `/api/v1/matches/${encodeURIComponent(matchId)}/server/cancel`,
     { method: 'POST', ...(token !== undefined ? { token } : {}) },
   );

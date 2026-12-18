@@ -58,3 +58,30 @@ body::before {
   font-weight: 600;
   letter-spacing: -0.035em;
 }
+
+.desk-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  counter-reset: step;
+}
+
+.desk-steps > section {
+  counter-increment: step;
+}
+
+.desk-steps > section > h2::before,
+.desk-steps > section > h3::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-right: 0.45rem;
+  border-radius: 99px;
+  background: var(--accent-muted);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: 0.05rem;
+}

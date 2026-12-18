@@ -9,7 +9,7 @@
 
 | Поле | Значение |
 |------|----------|
-| **CS2_INSTALL_DIR** | `Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive` |
+| **CS2_INSTALL_DIR** | `Z:\cs2_dedicated_server` |
 | **Steam / SteamCMD root** | `Z:\cs2_dedicated_server` |
 | **Платформа** | Windows (локальная машина @owner) |
 | **Назначение** | Live CS2 для STK: MatchZy + CounterStrikeSharp + STK.Bridge → Platform API |
@@ -101,10 +101,14 @@ STK.Bridge loading match_id=...
 
 ## Быстрый запуск (Windows)
 
+> SteamCMD library root — `Z:\cs2_dedicated_server`. Do not run SteamCMD with
+> `+force_install_dir` pointing at `steamapps\common\Counter-Strike Global Offensive`.
+> The actual executable and runtime DLLs are under `Z:\cs2_dedicated_server\game`.
+
 В корне установки лежит **`start-dedicated.bat`**:
 
 ```text
-Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive\start-dedicated.bat
+Z:\cs2_dedicated_server\start-dedicated.bat
 ```
 
 Двойной клик **`start-dedicated.bat`** — **Casual** (`game_mode 0`): боты **двигаются**.  
@@ -142,7 +146,7 @@ mp_restartgame 1
 Ручной запуск (эквивалент):
 
 ```powershell
-cd "Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive\game\bin\win64"
+cd "Z:\cs2_dedicated_server\game\bin\win64"
 .\cs2.exe -dedicated -console -usercon +game_type 0 +game_mode 1 +map de_dust2 +sv_lan 1 -port 27015
 ```
 
@@ -189,7 +193,7 @@ cd "Z:\cs2_dedicated_server\steamapps\common\Counter-Strike Global Offensive\gam
 ## Env (локальный `.env`)
 
 ```env
-CS2_INSTALL_DIR=Z:/cs2_dedicated_server/steamapps/common/Counter-Strike Global Offensive
+CS2_INSTALL_DIR=Z:/cs2_dedicated_server
 STK_BRIDGE_COMMAND_PORT=27099
 CS2_GAME_ENDPOINT_URL=http://127.0.0.1:27099
 # CS2_WEBHOOK_SECRET=...  # тот же, что в Bridge config и Platform

@@ -23,11 +23,6 @@
       <h1>Матч скоро начнётся</h1>
       <p class="hint">Готовим эфир · команды на подходе</p>
     {/if}
-    <div class="pulse-row" aria-hidden="true">
-      <span class="dot"></span>
-      <span class="dot"></span>
-      <span class="dot"></span>
-    </div>
   </div>
 </section>
 
@@ -96,28 +91,5 @@
 
   .hint strong {
     color: var(--ink);
-  }
-
-  .pulse-row {
-    display: flex;
-    justify-content: center;
-    gap: 0.45rem;
-    margin-top: 1.5rem;
-  }
-
-  .dot {
-    width: 0.45rem;
-    height: 0.45rem;
-    border-radius: 50%;
-    background: var(--brand-primary, var(--accent));
-    animation: ov-pulse 1.2s ease-in-out infinite;
-  }
-
-  .dot:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-
-  .dot:nth-child(3) {
-    animation-delay: 0.4s;
   }
 </style>

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.application.commands.finalize_demo import finalize_match_demo
 from app.application.unit_of_work import UnitOfWork
-from app.domain.match.entities import MATCH_FORFEITED, Match
+from app.domain.match.entities import MATCH_CANCELLED, MATCH_FORFEITED, Match
 from app.domain.match.game_command import (
     CMD_CONFIRMED,
     CMD_FAILED,
@@ -67,6 +67,8 @@ def issue_match_command(
     match = uow.matches.get(match_id)
     if match is None:
         raise KeyError("match not found")
+    if command_type == TYPE_RESUME and match.status == MATCH_CANCELLED:
+        raise ValueError("матч отменён, паузу снять нельзя")
 
     # Desired intent before / as we send (A3 / desired ≠ actual until observed)
     if command_type == TYPE_PAUSE:
