@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STK Studio · Генеральная репетиция</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f3ee;color:#192429;font:16px/1.53 "Segoe UI",Arial,sans-serif}
+main,header,footer{max-width:1160px;margin:auto;padding:0 4vw}header,footer,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{padding-block:26px}header b{font-size:21px;letter-spacing:-.7px}b strong{background:#1c302c;color:#c3fb62;border-radius:6px;padding:4px 8px}a{color:inherit;text-underline-offset:4px}nav{gap:20px;font-size:14px}
+section{margin-bottom:44px;scroll-margin-top:16px}article,figure,.list{background:white;border:1px solid #dfe3dd;border-radius:17px;padding:22px;margin:0}
+.hero{background:#142724;color:#f8faf5;padding:clamp(23px,5vw,56px);border-radius:24px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(124deg,transparent 0 25px,#b6ff6525 26px 28px);mask-image:linear-gradient(90deg,transparent 60%,#000);pointer-events:none}
+small{display:block;color:#426356;letter-spacing:1.55px;font-weight:700;font-size:12px;text-transform:uppercase}.hero small,.hero a{color:#c3fb62}
+h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(38px,6.2vw,72px);max-width:850px;letter-spacing:-.052em;line-height:1.01;margin:20px 0}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.18;letter-spacing:-.035em;margin:10px 0 20px}h3{font-size:21px;line-height:1.23;letter-spacing:-.024em;margin:8px 0}
+p,li{max-width:79ch}p:last-child{margin-bottom:0}.hero p{color:#c6d5cb;max-width:670px;font-size:18px;margin:18px 0 25px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+article p,figcaption,footer,.muted{color:#47595a}figure{padding:9px}figure img{display:block;max-width:100%;width:100%;border-radius:10px;background:#172825}figcaption{padding:10px 10px 5px;font-size:14px}
+.note{background:#fff0d9;border:1px solid #e8c99a;border-radius:14px;padding:18px 21px;color:#633b13;margin:14px 0}
+label{display:flex;gap:14px;cursor:pointer;padding:15px 3px;border-bottom:1px solid #dfe3dd}label:last-child{border:0}input{width:20px;height:20px;flex:none;accent-color:#236048;margin-top:3px}input:checked+span{color:#32654d}
+label b{display:block}button{border:1px solid #b8c5bc;background:white;padding:8px 15px;border-radius:40px;cursor:pointer;font:inherit;font-size:14px}
+code{font-size:.92em;overflow-wrap:anywhere}progress{width:100%;accent-color:#2b7c58;height:14px;margin-top:10px}
+footer{border-top:1px solid #c9d2c8;font-size:14px}
+@media(max-width:740px){.grid{grid-template-columns:1fr}section{margin-bottom:32px}.hero p{font-size:16px}.list{padding:16px}nav{gap:12px}}
+@media print{body{background:white}nav,button,progress{display:none}.hero{background:white;color:#192429;padding:15px}.hero p,.hero small,.hero a{color:inherit}article,figure,label{break-inside:avoid}h2{break-after:avoid}}
+</style>
+</head>
+<body>
+<header><b><strong>STK</strong> Studio</b><nav><a href="#rig">Техника</a><a href="#test">Проверка</a><a href="#screens">Кадры</a><a href="#results">Результаты</a></nav></header>
+<main>
+<section class="hero">
+<small>Технический прогон · 21 декабря 2026</small>
+<h1>Один ПК.<br>Два ноутбука.<br>Десять ботов.</h1>
+<p>Репетицию можно провести одному. Собери матч на основном ПК, раздай роли ноутбукам и проверь весь путь от судейской паузы до видео у зрителя.</p>
+<a href="#test">Открыть список проверок ↓</a>
+</section>
+<section id="rig">
+<small>01 / Расстановка</small><h2>Каждому устройству своя нагрузка</h2>
+<div class="grid">
+<article><small>01 · Мощный ПК</small><h3>Матч и картинка</h3><p>Запусти STK Network.cmd и войди организатором. Здесь же оставь сервер, OBS и клиент наблюдателя. Клиент открывается вручную.</p></article>
+<article><small>02 · Ноутбук</small><h3>Режиссёр и оператор</h3><p>Две вкладки. Режиссёр выводит сцены и повторы. Оператор выбирает игрока и отмечает моменты. Для проверки кадра можно включить предпросмотр.</p></article>
+<article><small>03 · Ноутбук</small><h3>Судья и проверка эфира</h3><p>Судья ставит игру на паузу и возобновляет её. Отдельно открой закрытую трансляцию в наушниках. Убедись, что видео и звук доходят до зрителя.</p></article>
+</div>
+<p class="muted">На ноутбуках достаточно браузера. Любую роль можно перенести. Если разнесёшь наблюдателя и OBS, предусмотри передачу самой картинки. Подробности и подключение GOTV есть в <a href="network.md">пошаговой инструкции</a>.</p>
+</section>
+<section id="test">
+<small>02 / На твоей площадке</small><h2>Генеральная репетиция</h2>
+<p>Отметь только то, что увидел сам. Галочки сохраняются в этом браузере, если он разрешает локальное хранение.</p>
+<div class="list">
+<div class="line"><b id="score" aria-live="polite">Список проверок</b><button type="button" id="reset">Сбросить отметки</button></div><progress value="0" max="10"></progress>
+<label><input type="checkbox"><span><b>Сеть и доступ</b>На основном ПК запусти STK Network.cmd. Выбери адрес общей сети и задай пароль от 16 символов. Сверь отпечаток сертификата на ноутбуках с отпечатком на ПК.</span></label>
+<label><input type="checkbox"><span><b>Три устройства</b>В разделе «Турниры» создай репетицию. В «Доступе» выдай отдельные ссылки судье, режиссёру и оператору. Открой их на ноутбуках. Проверь статусы ролей на основном ПК.</span></label>
+<label><input type="checkbox"><span><b>Полные составы</b>Вставь приглашение «Сервер с ботами» в STK Station.cmd на ПК. Дождись десяти игроков и подтверждения команды записи GOTV. Оставь окно запущенным.</span></label>
+<label><input type="checkbox"><span><b>Камера</b>До открытия клиента запусти станцию наблюдателя и выбери режим 1. В GOTV один раз выполни <code>exec stk_camera</code> для назначения F8. Оставь CS2 активной. С ноутбука выбери двух игроков, сверь ники по видео и включи автокамеру.</span></label>
+<label><input type="checkbox"><span><b>Сигнал в OBS</b>В отдельной коллекции добавь источник игры. Запусти STK OBS.cmd со ссылками «Управление OBS» и «Табло». Покажи составы, затем игру. Проверь масштаб, ники и звук.</span></label>
+<label><input type="checkbox"><span><b>Зритель видит матч</b>В OBS вручную включи запись, буфер повтора и закрытую трансляцию. На втором ноутбуке проверь голоса, игровой звук, синхронность счёта и картинки. Сверь задержку с площадкой.</span></label>
+<label><input type="checkbox"><span><b>Судейская пауза</b>Начни игру. С ноутбука судьи запроси паузу и дождись остановки таймера на закупке. Продолжи матч. На экране проверь деньги, оружие, здоровье и счёт.</span></label>
+<label><input type="checkbox"><span><b>Повтор и возврат</b>На пульте оператора отметь момент. Дождись сохранения файла. С пульта режиссёра выведи повтор и проверь автоматический возврат к игре на зрительском экране.</span></label>
+<label><input type="checkbox"><span><b>Конец карты</b>При ненулевой разнице в счёте заверши карту с сохранением демо. Дождись архива, подтверди победителя. Скачай демо и метки, проверь финальную сцену. Останови трансляцию, запись, буфер и сервер.</span></label>
+<label><input type="checkbox"><span><b>Архив и клип</b>Проверь воспроизведение демо. В STK Highlights.cmd укажи демо, видео OBS и смещение. Открой MP4 в редакторе и проверь попадание события в ролик. Отзови временные ссылки.</span></label>
+</div>
+</section>
+<section id="screens">
+<small>03 / Снимки с прогона</small><h2>От подключения до победителя</h2>
+<p class="muted">Нажми на любой снимок, чтобы открыть его в исходном размере.</p>
+<div class="grid two">
+<figure><a href="network-shots/overview.png"><img alt="Панель организатора" src="network-shots/overview.png"></a><figcaption>Организатор собирает устройства и проверяет готовность.</figcaption></figure>
+<figure><a href="network-shots/cue.png"><img alt="Выбор игрока на пульте оператора" src="network-shots/cue.png"></a><figcaption>Пульт оператора с данными тестовой игры. Автоматический режим применяет выбор с ноутбука, пока на переднем плане открыта CS2.</figcaption></figure>
+</div>
+<figure><a href="network-shots/live-game.png"><img src="network-shots/live-game.png" alt="Кадр из OBS с игровым табло и тестовым источником"></a><figcaption>Программа OBS. Состояние матча передал сервер CS2. Цветные полосы — тестовый видеоисточник без клиента игры.</figcaption></figure>
+<div class="grid two">
+<figure><a href="network-shots/live-teams.png"><img alt="Составы в OBS" src="network-shots/live-teams.png"></a><figcaption>Составы с игровыми никами.</figcaption></figure>
+<figure><a href="network-shots/live-winner.png"><img alt="Тестовый победитель в OBS" src="network-shots/live-winner.png"></a><figcaption>Финальная сцена после подтверждения результата.</figcaption></figure>
+</div>
+</section>
+<section id="results">
+<small>04 / Результаты разработчика</small><h2>Что удалось проверить</h2>
+<div class="grid">
+<article><small>Сервер CS2</small><h3>5 × 5 на Dust II</h3><p>Два запуска выделенного сервера. В совместном прогоне судья остановил игру на закупке и возобновил её. После первого раунда карту закрыли со счётом 1:0.</p></article>
+<article><small>Настоящий OBS</small><h3>Повтор с возвратом</h3><p>Мастер повторно подготовил сцены без дублей. OBS сохранил клип, показал его и вернулся к игре. Вещание на площадку не запускалось.</p></article>
+<article><small>Запись GOTV</small><h3>3 745 736 байт</h3><p>Контрольная сумма SHA-256 копии совпала с оригиналом. В другой демке анализатор нашёл четыре убийства. На тестовом видео проверен экспорт трёх MP4.</p></article>
+</div>
+<div class="note"><b>Открытая проблема при выключении.</b> После сохранения архива выделенный сервер с CounterStrikeSharp завершился с кодом <code>0xC0000005</code>. Сбой воспроизводился и без STK.Bridge. Причина пока не установлена. Сохраняй исходную демку и проверяй запуск следующего матча отдельно.</div>
+<p>Роли обращались по HTTPS с четырёх адресов внутри одного ПК. Отдельно проверены запуск из распакованного архива через частный IPv4, вход и приглашения OBS. При несовпадении отпечатка сертификата подключение отклонено.</p>
+<p>Ответ камеры и нажатие в клиенте имитировались в тесте. Реальная сеть между ноутбуками, нагрузка с запущенным клиентом, переключение камеры, задержка до зрителя, звук и открытие клипа в BestMomentsMaker ещё требуют проверки. Перед турниром проведи и короткий матч с реальными игроками для проверки допуска по SteamID, переподключения и смены сторон.</p>
+</section>
+</main>
+<footer><span>STK Studio · Bridge 0.6.0</span><a href="network.md">Инструкция по запуску</a><a href="#">Наверх ↑</a></footer>
+<script>
+const checks = [...document.querySelectorAll('input')], store = 'stk.network.checks.v1';
+function update(){
+ const done=checks.filter(c=>c.checked).length;
+ document.querySelector('#score').textContent='Проверено '+done+' из '+checks.length;
+ const progress=document.querySelector('progress'); progress.max=checks.length; progress.value=done;
+ try{localStorage.setItem(store,JSON.stringify(checks.map(c=>c.checked)))}catch{}
+}
+try{const old=JSON.parse(localStorage.getItem(store)||'[]');checks.forEach((c,i)=>c.checked=old[i]===true)}catch{}
+checks.forEach(c=>c.onchange=update);
+document.querySelector('#reset').onclick=()=>{checks.forEach(c=>c.checked=false);update()};
+update();
+</script>
+</body></html>

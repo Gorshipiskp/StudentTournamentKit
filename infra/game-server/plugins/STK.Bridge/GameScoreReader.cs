@@ -116,6 +116,15 @@ public static class GameScoreReader
         return Math.Max(1, scoreA + scoreB + 1);
     }
 
+    public static bool? IsPaused()
+    {
+        var rules = TryGameRules();
+        if (rules is null) return null;
+        // mp_pause_match holds the next freeze; a requested pause is not yet a stop.
+        return rules.GamePaused || rules.TechnicalTimeOut || rules.CTTimeOutActive ||
+            rules.TerroristTimeOutActive || (rules.FreezePeriod && rules.MatchWaitingForResume);
+    }
+
     /// <summary>
     /// Display phase: warmup / freeze (закупка) / live.
     /// FreezePeriod is the buy window (F5 auto cards).

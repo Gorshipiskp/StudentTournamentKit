@@ -16,7 +16,9 @@ public static class PlayerRoster
         int Money,
         string? WeaponDesigner,
         IReadOnlyList<string> InventoryDesigners,
-        bool Alive);
+        bool Alive,
+        bool IsBot = false,
+        bool Details = true, int? Slot = null);
 
     public static string? SideFromTeamNum(int teamNum) =>
         teamNum == 3 ? "team_a" : teamNum == 2 ? "team_b" : null;
@@ -124,7 +126,10 @@ public static class PlayerRoster
         var steam = string.IsNullOrWhiteSpace(pawn.SteamId) ? null : pawn.SteamId.Trim();
         return new
         {
-            steam_id = steam,
+            steam_id = pawn.IsBot ? null : steam,
+            is_bot = pawn.IsBot,
+            slot = pawn.Slot,
+            details = pawn.Details,
             name,
             side,
             hp = Math.Max(0, pawn.Hp),

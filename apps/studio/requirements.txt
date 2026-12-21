@@ -1,0 +1,9 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+SQLAlchemy==2.0.51
+PyMySQL[rsa]==1.2.0
+httpx==0.28.1
+websockets==17.0.1
+python-multipart==0.0.32
+Pillow==13.0.0
+cryptography==51.0.1

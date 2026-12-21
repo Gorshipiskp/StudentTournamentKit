@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
@@ -7,6 +6,7 @@ namespace STK.Bridge.Tests;
 public sealed class CommandAckTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "stk-acks-" + Guid.NewGuid().ToString("N"));
+    private static readonly string Secret = Guid.NewGuid().ToString("N");
     private static int _port = 28120;
 
     public CommandAckTests() => Directory.CreateDirectory(_dir);
@@ -215,6 +215,33 @@ public sealed class CommandAckTests : IDisposable
         Assert.Equal(1, moved);
     }
 
+    [Fact]
+    public async Task DemoUsesUniqueFilenameAndStopsOnce()
+    {
+        var port = Interlocked.Increment(ref _port);
+        var calls = new List<string>();
+        await using var listener = Listen(Path.Combine(_dir, "acks.json"), port, calls);
+        await Post(port, "bad id", "StartDemo");
+        await Post(port, "0123456789abcdef", "StartDemo");
+        await Post(port, "0123456789abcdef", "StartDemo");
+        await Post(port, "stop", "StopDemo");
+        await Post(port, "stop", "StopDemo");
+        Assert.Equal(new[] { "tv_record studio_0123456789abcdef", "tv_stoprecord" }, calls);
+    }
+
+    [Fact]
+    public async Task PreviousMatchCannotPauseTheCurrentGame()
+    {
+        var port = Interlocked.Increment(ref _port);
+        var calls = new List<string>();
+        await using var listener = Listen(Path.Combine(_dir, "acks.json"), port, calls);
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        using var response = await Signed(client, $"http://127.0.0.1:{port}/v1/commands",
+            new { type = "PauseMatch", command_id = "old", match_id = "old" });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(calls);
+    }
+
     private CommandListener Listen(string path, int port, List<string> calls) =>
         Listen(path, port, command =>
         {
@@ -226,9 +253,11 @@ public sealed class CommandAckTests : IDisposable
     {
         var config = new StkBridgeConfig
         {
+            MatchId = "m_test",
+            ServerId = "srv_test",
             CommandListenHost = "127.0.0.1",
             CommandListenPort = port,
-            WebhookSecret = "change_me",
+            WebhookSecret = Secret,
         };
         var listener = new CommandListener(
             config,
@@ -242,6 +271,55 @@ public sealed class CommandAckTests : IDisposable
         return listener;
     }
 
+    private static Task<HttpResponseMessage> Signed(HttpClient client, string url, object body)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(body);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.Add("X-STK-Signature", WebhookClient.SignBody(Secret, bytes));
+        return client.PostAsync(url, content);
+    }
+
+    [Fact]
+    public async Task InvalidRosterCannotTriggerAKick()
+    {
+        var port = Interlocked.Increment(ref _port);
+        await using var listener = Listen(Path.Combine(_dir, "acks.json"), port, _ => true);
+        var changes = 0;
+        listener.AfterAllowlistApplied = () => changes++;
+        var response = await Post(port, "bad-roster", "SetPlayerAllowlist",
+            """{"steam_ids":["76561198000000001","invalid"]}""");
+        Assert.Equal("failed", response.GetProperty("status").GetString());
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public async Task SimultaneousCommandsExecuteOnce()
+    {
+        var port = Interlocked.Increment(ref _port);
+        var calls = new List<string>();
+        await using var listener = Listen(Path.Combine(_dir, "acks.json"), port, calls);
+        var replies = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Post(port, "one", "PauseMatch")));
+        Assert.Single(calls);
+        Assert.Single(replies, reply => reply.GetProperty("status").GetString() == "confirmed");
+    }
+
+    [Fact]
+    public async Task OnlyCurrentSignedCommandsReachConsole()
+    {
+        var port = Interlocked.Increment(ref _port);
+        var calls = new List<string>();
+        await using var listener = Listen(Path.Combine(_dir, "acks.json"), port, calls);
+        using var client = new HttpClient();
+        var url = $"http://127.0.0.1:{port}/v1/commands";
+        var cmd = new { type = "PauseMatch", command_id = "check", match_id = "m_test",
+            server_id = "srv_test", timestamp = DateTimeOffset.UtcNow };
+        Assert.Equal(401, (int)(await client.PostAsync(url, new StringContent("{}"))).StatusCode);
+        Assert.Equal(413, (int)(await client.PostAsync(url, new ByteArrayContent(new byte[34000]))).StatusCode);
+        Assert.Equal(409, (int)(await Signed(client, url, cmd with { timestamp = cmd.timestamp.AddMinutes(-3) })).StatusCode);
+        Assert.Equal(409, (int)(await Signed(client, url, cmd with { server_id = "other" })).StatusCode);
+        Assert.Empty(calls);
+    }
+
     private static async Task<JsonElement> Post(int port, string commandId, string type, string payload = "{}")
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
@@ -251,9 +329,10 @@ public sealed class CommandAckTests : IDisposable
             type,
             match_id = "m_test",
             server_id = "srv_test",
+            timestamp = DateTimeOffset.UtcNow,
             payload = JsonDocument.Parse(payload).RootElement,
         };
-        var response = await client.PostAsJsonAsync($"http://127.0.0.1:{port}/v1/commands", body);
+        var response = await Signed(client, $"http://127.0.0.1:{port}/v1/commands", body);
         response.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.Clone();

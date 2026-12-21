@@ -6,22 +6,18 @@ namespace STK.Bridge;
 
 /// <summary>
 /// Commands are accepted with the same shared secret as game events.
-/// A placeholder secret works only from this machine.
+/// Require a configured credential even for local commands.
 /// </summary>
 public static class CommandAuth
 {
     public static bool Allow(IPAddress? remote, string? secret, string? signatureHeader, byte[] body)
     {
-        if (HasRealSecret(secret))
-            return SignatureMatches(secret!, signatureHeader, body);
-        return remote is not null && IPAddress.IsLoopback(remote);
+        return remote is not null && HasRealSecret(secret) && SignatureMatches(secret!, signatureHeader, body);
     }
 
     public static bool HasRealSecret(string? secret)
     {
-        if (string.IsNullOrWhiteSpace(secret))
-            return false;
-        return !string.Equals(secret.Trim(), "change_me", StringComparison.Ordinal);
+        return secret is { Length: >= 24 } && secret == secret.Trim();
     }
 
     public static bool SignatureMatches(string secret, string? signatureHeader, byte[] body)

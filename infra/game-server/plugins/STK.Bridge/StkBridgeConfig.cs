@@ -17,6 +17,20 @@ public sealed class StkBridgeConfig
     public int CommandListenPort { get; set; } = 27099;
     public string EventsPath { get; set; } = "/api/v1/internal/cs2/events";
 
+    public bool ReadPlayerDetails { get; set; }
+    public bool ReadBombTimer { get; set; } = true;
+
+    public bool IsConfigured()
+    {
+        return CommandAuth.HasRealSecret(WebhookSecret)
+            && Uri.TryCreate(PlatformUrl, UriKind.Absolute, out var address)
+            && address.Scheme is "http" or "https" && address.UserInfo.Length == 0
+            && address.Query.Length == 0 && address.Fragment.Length == 0
+            && BridgeIdentity.TryNormalizeId(ServerId, out var sid, out _) && ServerId == sid
+            && BridgeIdentity.TryNormalizeId(MatchId, out var mid, out _) && MatchId == mid
+            && CommandListenPort is > 0 and <= 65535;
+    }
+
     public string EventsUrl =>
         PlatformUrl.TrimEnd('/') + (EventsPath.StartsWith('/') ? EventsPath : "/" + EventsPath);
 }

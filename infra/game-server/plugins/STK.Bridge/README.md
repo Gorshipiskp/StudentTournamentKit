@@ -4,7 +4,7 @@
 
 Контракт: [`../../CONTRACT.md`](../../CONTRACT.md) · `protocol_version: 1`.
 
-**Статус (0.3.11):** дефьюз 5/10 с + отмена; фраг/урон на карточках.
+**Версия 0.6.0** · [установка для STK Studio](STUDIO.md). Для запуска нужен настроенный секрет. Актуальный набор событий ограничен обработчиками раундов, MVP и периодическим чтением состояния. Обработчики урона, покупки, бомбы и смерти на старой сборке CS2 приводили к сбоям и остаются выключенными.
 
 ---
 
@@ -45,7 +45,7 @@
 
 **Сборка:** target **net8.0** + NuGet `CounterStrikeSharp.API` **1.0.340** (совместимо с SDK 8). На DS стоит CSS **1.0.371** (runtime net10) — плагин грузится через `RollForward`. NuGet 1.0.371 требует net10 SDK — не поднимаем без решения TL.
 
-**После деплоя:** рестарт dedicated → в логе `Registered CSS handlers` и `STK.Bridge loading… version=0.3.11`. Смена матча без рестарта: `stk_matchid`. Скопировать новую DLL — иначе нет отмены дефьюза и живого урона.
+После установки проверьте версию 0.6.0 и выполните `stk_status` в серверной консоли.
 
 **P2 alt (не использован):** MatchZy `matchzy_remote_log_url` → адаптер в Bridge.
 
@@ -60,7 +60,7 @@ dotnet build -c Release
 
 # Артефакты → папка плагина на CS2DS:
 #   .../game/csgo/addons/counterstrikesharp/plugins/STK.Bridge/
-# Скопировать: STK.Bridge.dll, STK.Bridge.deps.json, STK.Bridge.pdb, config.json
+# Скопировать: STK.Bridge.dll, STK.Bridge.deps.json, STK.Bridge.runtimeconfig.json. Конфигурацию создайте на сервере.
 ```
 
 Имя папки плагина = имя DLL (`STK.Bridge`), как в [CSS Hello World](https://docs.cssharp.dev/docs/guides/hello-world-plugin.html).
@@ -114,7 +114,7 @@ Id: латиница, цифры, `_`, `-`, до 64 символов (как `m_
 ## BUILD (owner Windows DS)
 
 ```text
-Status: plugin 0.3.11; defuse 5/10 + abort; buy + damage + death → overlay
+Версия 0.6.0 передаёт состояние таймера через heartbeat при включённом ReadBombTimer.
 Install (full stack): scripts/install-local-cs2-plugins.ps1
 Bridge-only: dotnet build -c Release → copy DLL/deps/pdb (сохранить config.json)
 ```

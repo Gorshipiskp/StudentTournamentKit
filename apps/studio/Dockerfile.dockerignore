@@ -1,0 +1,7 @@
+**
+!apps/
+!apps/studio/
+!apps/studio/*.py
+!apps/studio/requirements.txt
+!apps/studio/web/
+!apps/studio/web/**

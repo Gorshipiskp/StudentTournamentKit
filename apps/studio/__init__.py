@@ -1,0 +1,1 @@
+"""Student Tournament Kit · Studio."""

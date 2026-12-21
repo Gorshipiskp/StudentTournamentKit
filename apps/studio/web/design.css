@@ -1,0 +1,226 @@
+.designDialog {
+  width: min(1220px, 97vw);
+  max-height: 96svh;
+  background: #15171e;
+  color: #f8f9fc;
+  --ink: #f7f8fb;
+  --paper: #171920;
+  --fill: #292e39;
+  --mute: #aab1bf;
+  --line: #393f4a;
+  --panel: #1b1e27;
+}
+.designer h3 {
+  margin: 4px 0;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(330px, 1fr);
+  gap: 30px;
+  margin: 20px auto;
+}
+.workspace aside {
+  border-left: 1px solid var(--line);
+  padding-left: 26px;
+}
+.workspace .frame {
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.workspace p {
+  font-size: 14px;
+  max-width: 620px;
+}
+.workspace .tabs button {
+  padding: 9px 12px;
+}
+.workspace .presets {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.presets button {
+  text-align: left;
+  padding: 12px;
+  border: 1px solid var(--line);
+  white-space: normal;
+}
+.presets button i {
+  height: 8px;
+  background: linear-gradient(
+    to right,
+    var(--one) 0% 40%,
+    var(--two) 40% 80%,
+    var(--three) 80%
+  );
+  display: block;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+.presets .chosen {
+  border-color: var(--acid);
+  color: var(--acid);
+}
+.workspace label {
+  font-size: 14px;
+  font-weight: 450;
+}
+.paints {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 6px auto 16px;
+}
+.paints label {
+  min-width: 0;
+}
+.paints input {
+  padding: 4px;
+  cursor: pointer;
+  height: 36px;
+}
+.options label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  flex-direction: row-reverse;
+}
+.options {
+  margin-top: 12px;
+}
+.options input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--acid);
+}
+.options label:has(:disabled) {
+  opacity: 0.42;
+}
+.cast.lower .board {
+  top: auto;
+  bottom: 3.3%;
+}
+.cast.lower .buyNote,
+.cast.lower .bomb,
+.cast.lower .medal {
+  bottom: 12.5%;
+  top: auto;
+}
+.cast .partner {
+  position: absolute;
+  top: 3.3%;
+  right: 2.1%;
+  font: 600 0.94cqw Jet;
+  max-width: 21cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #10131af2;
+  padding: 0.65cqw 0.8cqw;
+  border-right: 0.19cqw solid var(--acid);
+}
+.cast.studio .partner {
+  top: auto;
+  bottom: 5%;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: 52cqw;
+}
+.cast .board > div:first-child .mark,
+.lineups section:first-child .mark {
+  color: var(--cold);
+}
+.cast .board > div:last-child .mark,
+.lineups section:last-child .mark {
+  color: var(--hot);
+}
+.cast.studio {
+  background:
+    radial-gradient(
+      ellipse at 86% 30%,
+      color-mix(in srgb, var(--hot) 22%, #0e1119),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at -5% 90%,
+      color-mix(in srgb, var(--cold) 26%, #0e1119),
+      transparent 64%
+    ),
+    #0e1119;
+}
+.cast .board > b:first-of-type {
+  color: var(--scoreLeft, #101116);
+}
+.cast .board > b:last-of-type {
+  color: var(--scoreRight, #101116);
+}
+.accessHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 15px 0 24px;
+}
+.accessHeader h3 {
+  margin: 0;
+}
+.accessHeader p {
+  margin: 6px 0;
+  color: var(--mute);
+}
+.access .checkrow > span {
+  min-width: 15%;
+  margin-right: auto;
+}
+.access .checkrow > span .tag {
+  font-size: 13px;
+}
+.access .checkrow button:not(.danger) {
+  min-width: 160px;
+}
+@media (max-width: 850px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+  }
+  .workspace aside {
+    padding: 0;
+    border: 0;
+  }
+  .designDialog {
+    padding: 16px;
+  }
+  .designer > .bar:last-child {
+    position: sticky;
+    bottom: -16px;
+    background: #15171e;
+    padding: 12px 0;
+    gap: 5px;
+  }
+  .designer > .bar:last-child button {
+    padding: 12px 10px;
+  }
+  .workspace .tabs button {
+    font-size: 13px;
+  }
+  .workspace > section > .bar small {
+    display: none;
+  }
+  .designer .flex button {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .access .checkrow {
+    flex-wrap: wrap;
+  }
+  .access .checkrow > span {
+    width: 100%;
+    margin-bottom: 5px;
+  }
+}

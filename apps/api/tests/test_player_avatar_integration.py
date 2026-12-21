@@ -83,11 +83,17 @@ def _make_player(client: TestClient, token: str) -> str:
     return pl.json()["id"]
 
 
+def _assert_fallback(client: TestClient, pid: str) -> None:
+    fallback = client.get(f"/api/v1/players/{pid}/avatar")
+    assert fallback.status_code == 200
+    assert fallback.headers["content-type"].startswith("image/svg+xml")
+    assert b"<svg" in fallback.content and b"<text" in fallback.content
+
+
 def test_upload_get_bytes_then_delete(client: TestClient) -> None:
     token = _login(client)
     pid = _make_player(client, token)
-    missing = client.get(f"/api/v1/players/{pid}/avatar")
-    assert missing.status_code == 404
+    _assert_fallback(client, pid)
 
     up = client.post(
         f"/api/v1/players/{pid}/avatar",
@@ -107,7 +113,7 @@ def test_upload_get_bytes_then_delete(client: TestClient) -> None:
     gone = client.delete(f"/api/v1/players/{pid}/avatar", headers=_auth(token))
     assert gone.status_code == 200, gone.text
     assert gone.json()["has_avatar"] is False
-    assert client.get(f"/api/v1/players/{pid}/avatar").status_code == 404
+    _assert_fallback(client, pid)
 
 
 def test_avatar_too_large_rejected(client: TestClient) -> None:
@@ -126,4 +132,4 @@ def test_avatar_too_large_rejected(client: TestClient) -> None:
     )
     assert big.status_code == 400
     assert "2 МБ" in big.json()["detail"]
-    assert client.get(f"/api/v1/players/{pid}/avatar").status_code == 404
+    _assert_fallback(client, pid)

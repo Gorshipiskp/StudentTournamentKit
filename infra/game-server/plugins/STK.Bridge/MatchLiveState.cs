@@ -26,6 +26,12 @@ public sealed class MatchLiveState
     private int _plantTimerSec = 40;
     private int? _plantSite;
 
+    public void ObservePause(bool? paused)
+    {
+        if (paused.HasValue)
+            lock (_gate) Paused = paused.Value;
+    }
+
     public void Observe(
         int round,
         int scoreA,

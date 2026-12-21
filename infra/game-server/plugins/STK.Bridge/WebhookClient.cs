@@ -17,6 +17,8 @@ public sealed class WebhookClient
         WriteIndented = false,
     };
 
+    // Concurrent HTTP requests could deliver a later heartbeat before a round result.
+    private readonly SemaphoreSlim _delivery = new(1, 1);
     private readonly StkBridgeConfig _config;
     private readonly SequenceCounter _sequence;
     private readonly HttpClient _http;
@@ -31,7 +33,7 @@ public sealed class WebhookClient
         _config = config;
         _sequence = sequence;
         _logger = logger;
-        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        _http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(5) };
     }
 
     public async Task<bool> EmitAsync(
@@ -41,13 +43,14 @@ public sealed class WebhookClient
         CancellationToken ct = default)
     {
         var eventId = Guid.NewGuid().ToString();
+        var matchId = _config.MatchId;
         var sequence = _sequence.Next();
         var evt = new Dictionary<string, object?>
         {
             ["event_id"] = eventId,
             ["sequence"] = sequence,
             ["server_id"] = _config.ServerId,
-            ["match_id"] = _config.MatchId,
+            ["match_id"] = matchId,
             ["type"] = type,
             ["timestamp"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             ["correlation_id"] = correlationId,
@@ -57,10 +60,13 @@ public sealed class WebhookClient
         var raw = JsonSerializer.SerializeToUtf8Bytes(evt, JsonOptions);
         var signature = SignBody(_config.WebhookSecret, raw);
 
+        if (!await _delivery.WaitAsync(TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+            return false; // The receiver will detect the sequence gap and request verification.
         try
         {
             for (var attempt = 1; attempt <= 3; attempt++)
             {
+                if (_config.MatchId != matchId) return false;
                 using var req = new HttpRequestMessage(HttpMethod.Post, _config.EventsUrl);
                 req.Content = new ByteArrayContent(raw);
                 req.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
@@ -118,6 +124,10 @@ public sealed class WebhookClient
         catch (OperationCanceledException)
         {
             return false;
+        }
+        finally
+        {
+            _delivery.Release();
         }
     }
 

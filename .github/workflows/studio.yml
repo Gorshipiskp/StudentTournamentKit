@@ -1,0 +1,49 @@
+name: STK Studio checks
+on:
+  pull_request:
+    paths:
+      - "apps/studio/**"
+      - "infra/game-server/plugins/**"
+      - "infra/game-server/stk-bots.py"
+      - "Start-Studio.ps1"
+      - "STK *.cmd"
+      - "scripts/package-studio-*.py"
+      - ".github/workflows/studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Studio API and tournament rules
+        run: |
+          python -m pip install -r apps/studio/requirements.txt pytest==9.1.1
+          python -m pytest -q apps/studio/tests
+      - name: CS2 plugin
+        run: dotnet test infra/game-server/plugins/STK.Bridge.Tests
+      - name: Signed round trip between Studio and the C# plugin
+        run: python -m apps.studio.tests.bridge_loop
+      - name: Chrome rehearsal
+        run: |
+          npm install --prefix "$RUNNER_TEMP/studio-tools" --no-save playwright-core@1.66.1
+          export NODE_PATH="$RUNNER_TEMP/studio-tools/node_modules"
+          export STUDIO_DATA="$RUNNER_TEMP/studio-cups"
+          python -m apps.studio.launch --no-browser --port 8788 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --fail --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:8788/health
+          node apps/studio/tests/flow.cjs

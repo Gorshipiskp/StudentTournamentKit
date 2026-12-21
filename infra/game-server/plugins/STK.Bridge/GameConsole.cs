@@ -19,6 +19,17 @@ public static class GameConsole
         error = null;
         switch (type)
         {
+            case "StartDemo":
+                if (map is null || !Regex.IsMatch(map, @"\A[a-f0-9]{16}\z", RegexOptions.CultureInvariant))
+                {
+                    error = "demo_id";
+                    return false;
+                }
+                command = "tv_record studio_" + map;
+                return true;
+            case "StopDemo":
+                command = "tv_stoprecord";
+                return true;
             case "PauseMatch":
             case "ForfeitMatch":
                 command = "mp_pause_match";

@@ -64,5 +64,5 @@ def safe_detail(detail: object) -> str:
 
 
 def note_http_error(response: Response, detail: object) -> Response:
-    response.headers[_DETAIL_HEADER] = safe_detail(detail)
+    response.headers[_DETAIL_HEADER] = safe_detail(detail).encode("ascii", "backslashreplace").decode("ascii")
     return response

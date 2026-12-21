@@ -55,7 +55,9 @@ public static class BridgeIdentity
             root[key] = value;
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(path, json + Environment.NewLine);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, json + Environment.NewLine);
+        File.Move(temp, path, overwrite: true);
     }
 
     public static void CopyPublicFields(StkBridgeConfig from, StkBridgeConfig to)
@@ -68,6 +70,8 @@ public static class BridgeIdentity
         to.BridgeVersion = from.BridgeVersion;
         to.HeartbeatIntervalSeconds = from.HeartbeatIntervalSeconds;
         to.EventsPath = from.EventsPath;
+        to.ReadPlayerDetails = from.ReadPlayerDetails;
+        to.ReadBombTimer = from.ReadBombTimer;
         // Command listen host/port stay as started — need process restart to rebind.
     }
 }

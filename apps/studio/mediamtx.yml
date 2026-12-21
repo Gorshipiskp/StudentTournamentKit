@@ -1,0 +1,19 @@
+# Private WHIP / WHEP channel. MediaMTX 1.12.x, same host as Studio, HTTPS reverse proxy.
+logLevel: warn
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8787/media/auth
+api: no
+metrics: no
+pprof: no
+rtsp: no
+rtmp: no
+hls: no
+srt: no
+playback: no
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcAllowOrigin: "https://studio.example.invalid"
+webrtcLocalUDPAddress: :8189
+paths:
+  "~^stk/[a-f0-9]{16}$":
+    overridePublisher: no

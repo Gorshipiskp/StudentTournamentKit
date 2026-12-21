@@ -114,3 +114,12 @@ stk-cs2-plugins-install/
 
 # --- TLS / local certs ---
 /certs/
+
+# STK Studio local tournament state and recordings
+/apps/studio/data/
+/apps/studio/.venv/
+/artifacts/studio/
+/infra/game-server/plugins/STK.Bridge/allowlist.json
+/infra/game-server/plugins/STK.Bridge/command-acks.json
+/infra/game-server/plugins/STK.Bridge/sequence.txt
+/infra/game-server/plugins/STK.Bridge/*.tmp

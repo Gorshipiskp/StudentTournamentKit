@@ -7,7 +7,7 @@ namespace STK.Bridge;
 
 /// <summary>
 /// HTTP command listener — CONTRACT §4 (POST /v1/commands).
-/// Allowed types: LoadMatch, PauseMatch, ResumeMatch, ForfeitMatch, GetSnapshot, SetPlayerAllowlist, MoveToSpectator.
+/// Allowed types: StartDemo, StopDemo, LoadMatch, PauseMatch, ResumeMatch, ForfeitMatch, GetSnapshot, SetPlayerAllowlist, MoveToSpectator.
 /// Pause, resume, load and forfeit queue one console line on the game thread.
 /// SetPlayerAllowlist stores the set; kick on connect lives in the plugin.
 /// LoadMatch does not clear the allowlist. hold=true pauses on the next map start, not in this line.
@@ -16,6 +16,8 @@ public sealed class CommandListener : IAsyncDisposable
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
     {
+        "StartDemo",
+        "StopDemo",
         "LoadMatch",
         "PauseMatch",
         "ResumeMatch",
@@ -33,6 +35,9 @@ public sealed class CommandListener : IAsyncDisposable
     private readonly Queue<string> _ackOrder = new();
     private readonly CommandAckStore _ackStore;
     private readonly object _ackGate = new();
+    private const int MaxCommandBytes = 32 * 1024;
+    private readonly SemaphoreSlim _connections = new(8);
+    private readonly SemaphoreSlim _commands = new(1);
     private const int MaxCachedResults = 256;
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -80,6 +85,8 @@ public sealed class CommandListener : IAsyncDisposable
         if (_listener is not null)
             return;
 
+        if (!_config.IsConfigured())
+            throw new InvalidOperationException("Configure the Bridge identity and secret before starting.");
         var host = string.IsNullOrWhiteSpace(_config.CommandListenHost) ? "127.0.0.1" : _config.CommandListenHost.Trim();
         // HttpListener on Windows: 0.0.0.0/+ needs URL ACL; 127.0.0.1 works for local Platform.
         if (host is "0.0.0.0" or "+" or "*")
@@ -117,7 +124,13 @@ public sealed class CommandListener : IAsyncDisposable
             try
             {
                 ctx = await _listener.GetContextAsync().WaitAsync(ct).ConfigureAwait(false);
-                _ = Task.Run(() => HandleAsync(ctx), ct);
+                if (!_connections.Wait(0))
+                {
+                    ctx.Response.StatusCode = 503;
+                    ctx.Response.Close();
+                    continue;
+                }
+                _ = HandleBoundedAsync(ctx, ct);
             }
             catch (OperationCanceledException)
             {
@@ -146,19 +159,36 @@ public sealed class CommandListener : IAsyncDisposable
         }
     }
 
+    private async Task HandleBoundedAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        try { await HandleAsync(ctx, ct).ConfigureAwait(false); }
+        catch (Exception ex) { _logger?.LogDebug(ex, "Command client disconnected"); }
+        finally
+        {
+            _connections.Release();
+            try { ctx.Response.Close(); } catch { }
+        }
+    }
+
     private bool CommandAllowed(HttpListenerRequest request, byte[] body)
     {
         var remote = (request.RemoteEndPoint as IPEndPoint)?.Address;
         return CommandAuth.Allow(remote, _config.WebhookSecret, request.Headers["X-STK-Signature"], body);
     }
 
-    private async Task HandleAsync(HttpListenerContext ctx)
+    private async Task HandleAsync(HttpListenerContext ctx, CancellationToken ct)
     {
+        var locked = false;
         var path = ctx.Request.Url?.AbsolutePath.TrimEnd('/') ?? "";
         try
         {
             if (ctx.Request.HttpMethod == "GET" && path is "/health" or "")
             {
+                if (!CommandAllowed(ctx.Request, []))
+                {
+                    await WriteJsonAsync(ctx.Response, 200, new { status = "ok" }).ConfigureAwait(false);
+                    return;
+                }
                 await WriteJsonAsync(ctx.Response, 200, new
                 {
                     status = "ok",
@@ -186,23 +216,30 @@ public sealed class CommandListener : IAsyncDisposable
 
             if (ctx.Request.HttpMethod == "POST" && path == "/v1/commands")
             {
-                using var buffer = new MemoryStream();
-                await ctx.Request.InputStream.CopyToAsync(buffer).ConfigureAwait(false);
-                var raw = buffer.ToArray();
+                var length = ctx.Request.ContentLength64;
+                if (length is < 1 or > MaxCommandBytes)
+                {
+                    await WriteJsonAsync(ctx.Response, length > MaxCommandBytes ? 413 : 400,
+                        new { error = "command_size" }).ConfigureAwait(false);
+                    return;
+                }
+                var raw = new byte[(int)length];
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(4));
+                await ctx.Request.InputStream.ReadExactlyAsync(raw, deadline.Token).ConfigureAwait(false);
                 if (!CommandAllowed(ctx.Request, raw))
                 {
                     await WriteJsonAsync(ctx.Response, 401, new { error = "unauthorized" }).ConfigureAwait(false);
                     return;
                 }
-                var body = Encoding.UTF8.GetString(raw);
-                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+                using var doc = JsonDocument.Parse(raw, new JsonDocumentOptions { MaxDepth = 12 });
                 var root = doc.RootElement;
                 var commandId = root.TryGetProperty("command_id", out var cidEl)
                     ? cidEl.GetString()
                     : null;
                 var type = root.TryGetProperty("type", out var typeEl) ? typeEl.GetString() : null;
 
-                if (string.IsNullOrEmpty(commandId) || string.IsNullOrEmpty(type))
+                if (string.IsNullOrWhiteSpace(commandId) || commandId.Length > 96 || string.IsNullOrEmpty(type))
                 {
                     await WriteJsonAsync(ctx.Response, 400, new { error = "command_id and type required" })
                         .ConfigureAwait(false);
@@ -213,6 +250,28 @@ public sealed class CommandListener : IAsyncDisposable
                 {
                     await WriteJsonAsync(ctx.Response, 400, new { error = "unknown_type", allowed = Allowed.ToArray() })
                         .ConfigureAwait(false);
+                    return;
+                }
+
+                // Keep duplicate detection, game dispatch and acknowledgement in the same critical section.
+                await _commands.WaitAsync(deadline.Token).ConfigureAwait(false);
+                locked = true;
+                if (!root.TryGetProperty("match_id", out var mid) || mid.GetString() != _config.MatchId)
+                {
+                    await WriteJsonAsync(ctx.Response, 409, new { error = "wrong_match" }).ConfigureAwait(false);
+                    return;
+                }
+
+                if (!root.TryGetProperty("server_id", out var sid) || sid.GetString() != _config.ServerId)
+                {
+                    await WriteJsonAsync(ctx.Response, 409, new { error = "wrong_server" }).ConfigureAwait(false);
+                    return;
+                }
+                if (!root.TryGetProperty("timestamp", out var timestamp)
+                    || !timestamp.TryGetDateTimeOffset(out var issued)
+                    || (DateTimeOffset.UtcNow - issued).Duration() > TimeSpan.FromSeconds(60))
+                {
+                    await WriteJsonAsync(ctx.Response, 409, new { error = "clock_skew" }).ConfigureAwait(false);
                     return;
                 }
 
@@ -279,9 +338,10 @@ public sealed class CommandListener : IAsyncDisposable
                         result = new { applied = true, count = specIds.Count };
                     }
                 }
-                else if (type is "LoadMatch" or "PauseMatch" or "ResumeMatch" or "ForfeitMatch")
+                else if (type is "StartDemo" or "StopDemo" or "LoadMatch" or "PauseMatch" or "ResumeMatch" or "ForfeitMatch")
                 {
-                    if (!GameConsole.TryBuild(type, ReadMap(root), ReadWorkshop(root), out var command, out var buildError))
+                    var target = type == "StartDemo" ? commandId : ReadMap(root);
+                    if (!GameConsole.TryBuild(type, target, ReadWorkshop(root), out var command, out var buildError))
                     {
                         status = "failed";
                         error = buildError;
@@ -325,7 +385,7 @@ public sealed class CommandListener : IAsyncDisposable
                     {
                         // Only console lines must not run twice. A snapshot is a read:
                         // remembering it would answer the retry with an empty body.
-                        var durable = type is "LoadMatch" or "PauseMatch" or "ResumeMatch" or "ForfeitMatch" or "MoveToSpectator";
+                        var durable = type is "StartDemo" or "StopDemo" or "LoadMatch" or "PauseMatch" or "ResumeMatch" or "ForfeitMatch" or "MoveToSpectator";
                         if (durable && !_ackStore.TryRemember(commandId, out _))
                         {
                             racedAck = _acks.TryGetValue(commandId, out var raced)
@@ -383,12 +443,23 @@ public sealed class CommandListener : IAsyncDisposable
         {
             try
             {
-                await WriteJsonAsync(ctx.Response, 500, new { error = ex.Message }).ConfigureAwait(false);
+                var code = ex switch
+                {
+                    JsonException or InvalidOperationException or EndOfStreamException => 400,
+                    OperationCanceledException => 408,
+                    _ => 500,
+                };
+                if (code == 500) _logger?.LogWarning("Bridge request failed ({Type})", ex.GetType().Name);
+                await WriteJsonAsync(ctx.Response, code, new { error = "command_failed" }).ConfigureAwait(false);
             }
             catch
             {
                 // ignore
             }
+        }
+        finally
+        {
+            if (locked) _commands.Release();
         }
     }
 
@@ -445,7 +516,8 @@ public sealed class CommandListener : IAsyncDisposable
             _live.Observe(round, scoreA, scoreB, phase, map);
             try
             {
-                _live.ObservePlayers(GamePlayerReader.Read());
+                _live.ObservePause(GameScoreReader.IsPaused());
+                _live.ObservePlayers(GamePlayerReader.Read(_config.ReadPlayerDetails));
             }
             catch
             {
@@ -471,6 +543,11 @@ public sealed class CommandListener : IAsyncDisposable
             return false;
         }
 
+        if (el.GetArrayLength() is 0 or > 64)
+        {
+            error = "steam_ids count";
+            return false;
+        }
         foreach (var item in el.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.String)
@@ -480,7 +557,13 @@ public sealed class CommandListener : IAsyncDisposable
                 return false;
             }
 
-            ids.Add(item.GetString() ?? "");
+            var steam = item.GetString() ?? "";
+            if (steam.Length != 17 || !steam.StartsWith("7656119", StringComparison.Ordinal) || !steam.All(char.IsAsciiDigit))
+            {
+                error = "steam_id format";
+                return false;
+            }
+            if (!ids.Contains(steam)) ids.Add(steam);
         }
 
         return true;

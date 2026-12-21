@@ -5,6 +5,29 @@ namespace STK.Bridge.Tests;
 public class PlayerRosterTests
 {
     [Fact]
+    public void BotCannotImpersonateAnAdmittedSteamId()
+    {
+        var pawn = new PlayerRoster.Pawn("76561202255233023", "Bot", 2, 42, 84,
+            true, 1150, "weapon_glock", [], true, IsBot: true);
+        var row = System.Text.Json.JsonSerializer.SerializeToElement(PlayerRoster.ToSnapshotPlayer(pawn));
+        Assert.True(row.GetProperty("is_bot").GetBoolean());
+        Assert.Null(row.GetProperty("steam_id").GetString());
+        Assert.True(row.GetProperty("details").GetBoolean());
+        Assert.Equal(42, row.GetProperty("hp").GetInt32());
+    }
+
+    [Fact]
+    public void SnapshotReflectsObservedPauseAndResume()
+    {
+        var live = new MatchLiveState();
+        live.ObservePause(true);
+        live.ObservePause(null);
+        Assert.Contains("\"paused\":true", System.Text.Json.JsonSerializer.Serialize(live.Snapshot("m", "s", 1)));
+        live.ObservePause(false);
+        Assert.False(live.Paused);
+    }
+
+    [Fact]
     public void CtMapsToTeamA_TToTeamB_SpectatorSkipped()
     {
         Assert.Equal("team_a", PlayerRoster.SideFromTeamNum(3));

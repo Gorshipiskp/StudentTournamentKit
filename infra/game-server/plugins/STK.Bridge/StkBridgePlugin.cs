@@ -13,11 +13,12 @@ namespace STK.Bridge;
 public sealed partial class StkBridgePlugin : BasePlugin
 {
     public override string ModuleName => "STK.Bridge";
-    public override string ModuleVersion => "0.3.13";
+    public override string ModuleVersion => "0.6.0";
     public override string ModuleAuthor => "StudentTournamentKit";
     public override string ModuleDescription =>
         "Platform bridge: normalized webhooks, commands, heartbeat (CONTRACT protocol_version=1)";
 
+    private readonly bool _botTest = Environment.GetEnvironmentVariable("STK_BOT_TEST") == "1";
     private StkBridgeConfig _config = new();
     private SequenceCounter _sequence = new();
     private MatchLiveState _live = new();
@@ -26,20 +27,23 @@ public sealed partial class StkBridgePlugin : BasePlugin
     private CommandListener? _commands;
     private CancellationTokenSource? _heartbeatCts;
     private int _loadoutPushBusy;
+    private bool _bombActive;
     private string _phase = "live";
     private object? _roster;
 
     public override void Load(bool hotReload)
     {
         _config = LoadConfig();
+        if (!_config.IsConfigured())
+            throw new InvalidOperationException("STK.Bridge: check server ID, URL and a shared secret of at least 24 characters.");
         _config.BridgeVersion = ModuleVersion;
-        var seqPath = Path.Combine(ModuleDirectory, "sequence.txt");
+        var seqPath = _botTest ? null : Path.Combine(ModuleDirectory, "sequence.txt");
         _sequence = new SequenceCounter(persistPath: seqPath);
         _live = new MatchLiveState();
         var allowPath = Path.Combine(ModuleDirectory, "allowlist.json");
-        _live.Allowlist.BindStore(allowPath);
+        if (!_botTest) _live.Allowlist.BindStore(allowPath);
         var allowLoad = _live.Allowlist.LoadStore();
-        var ackPath = Path.Combine(ModuleDirectory, "command-acks.json");
+        var ackPath = _botTest ? null : Path.Combine(ModuleDirectory, "command-acks.json");
         var ackStore = new CommandAckStore(ackPath);
         _webhooks = new WebhookClient(_config, _sequence, Logger);
         _heartbeat = new HeartbeatService(_webhooks, _config);
@@ -150,13 +154,7 @@ public sealed partial class StkBridgePlugin : BasePlugin
         {
             var (scoreA, scoreB) = GameScoreReader.ReadCtTScores();
             var map = GameScoreReader.CurrentMap();
-            // CSS Winner: 2=CT, 3=T (team_a=CT, team_b=T)
-            string? winnerSide = @event.Winner switch
-            {
-                2 => "team_a",
-                3 => "team_b",
-                _ => null,
-            };
+            var winnerSide = PlayerRoster.SideFromTeamNum(@event.Winner);
             var winnerLabel = winnerSide ?? @event.Winner.ToString();
 
             // Always emit round_end (score + overlay FX). Warmup only zeros the round number.
@@ -412,7 +410,7 @@ public sealed partial class StkBridgePlugin : BasePlugin
     {
         try
         {
-            var rows = GamePlayerReader.Read();
+            var rows = GamePlayerReader.Read(_config.ReadPlayerDetails);
             _live.ObservePlayers(rows);
             if (_heartbeat is not null)
                 _ = _heartbeat.SendOnceAsync(rows);
@@ -431,7 +429,7 @@ public sealed partial class StkBridgePlugin : BasePlugin
     {
         try
         {
-            _live.ObservePlayers(GamePlayerReader.Read());
+            _live.ObservePlayers(GamePlayerReader.Read(_config.ReadPlayerDetails));
         }
         catch (Exception ex)
         {
@@ -603,7 +601,9 @@ public sealed partial class StkBridgePlugin : BasePlugin
                     {
                         try
                         {
+                            if (ct.IsCancellationRequested) { gate.TrySetCanceled(ct); return; }
                             RememberLiveState();
+                            _ = SendStudioHeartbeat(ct);
                             gate.TrySetResult(_roster);
                         }
                         catch (Exception ex)
@@ -612,9 +612,8 @@ public sealed partial class StkBridgePlugin : BasePlugin
                             gate.TrySetResult(null);
                         }
                     });
-                    var finished = await Task.WhenAny(gate.Task, Task.Delay(2000, ct)).ConfigureAwait(false);
-                    var players = finished == gate.Task ? await gate.Task.ConfigureAwait(false) : _roster;
-                    await _heartbeat.SendOnceAsync(players, ct).ConfigureAwait(false);
+                    // Never build up duplicate callbacks while a map is stalled.
+                    await gate.Task.WaitAsync(ct).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -637,6 +636,18 @@ public sealed partial class StkBridgePlugin : BasePlugin
         }
     }
 
+    // Read engine properties exclusively on the game thread. Missing data is unknown.
+    private Task SendStudioHeartbeat(CancellationToken ct)
+    {
+        var paused = GameScoreReader.IsPaused();
+        _live.ObservePause(paused);
+        var bomb = _config.ReadBombTimer ? BombClock.Read() : null;
+        _bombActive = bomb?.active == true;
+        return _heartbeat!.SendOnceAsync(_roster, ct, GameScoreReader.CurrentMap(),
+            _phase, paused,
+            _live.Allowlist.Applied ? _live.Allowlist.SteamIds : [], bomb);
+    }
+
     private void RememberLiveState()
     {
         var (scoreA, scoreB) = GameScoreReader.ReadCtTScores();
@@ -645,24 +656,35 @@ public sealed partial class StkBridgePlugin : BasePlugin
         var round = GameScoreReader.DisplayRound(scoreA, scoreB);
         _live.Observe(round, scoreA, scoreB, phase, map);
         _phase = phase;
-        var rows = GamePlayerReader.Read();
+        var rows = GamePlayerReader.Read(_config.ReadPlayerDetails);
         _roster = rows;
         _live.ObservePlayers(rows);
     }
 
     private TimeSpan NextHeartbeatDelay()
     {
-        if (_phase is "freeze" or "buy")
+        if (_bombActive || _phase is "freeze" or "buy")
             return TimeSpan.FromSeconds(1);
 
-        return TimeSpan.FromSeconds(Math.Max(5, _config.HeartbeatIntervalSeconds));
+        return TimeSpan.FromSeconds(Math.Clamp(_config.HeartbeatIntervalSeconds, 2, 5));
     }
 
     private StkBridgeConfig LoadConfig()
     {
         try
         {
-            var path = Path.Combine(ModuleDirectory, "config.json");
+            if (_botTest)
+                return new StkBridgeConfig
+                {
+                    PlatformUrl = "http://127.0.0.1:18787",
+                    ServerId = "local_lab",
+                    MatchId = "fa12300000000001",
+                    WebhookSecret = Environment.GetEnvironmentVariable("STK_BOT_SECRET") ?? "",
+                    CommandListenPort = 27199,
+                    HeartbeatIntervalSeconds = 2,
+                    ReadPlayerDetails = true,
+                };
+            var path = ConfigFilePath;
             if (!File.Exists(path))
             {
                 Logger.LogWarning("config.json not found at {Path}; using defaults", path);
@@ -671,7 +693,10 @@ public sealed partial class StkBridgePlugin : BasePlugin
 
             var json = File.ReadAllText(path);
             var cfg = System.Text.Json.JsonSerializer.Deserialize<StkBridgeConfig>(json);
-            return cfg ?? new StkBridgeConfig();
+            var options = cfg ?? new StkBridgeConfig();
+            var secret = Environment.GetEnvironmentVariable("STUDIO_BRIDGE_SECRET");
+            if (!string.IsNullOrWhiteSpace(secret)) options.WebhookSecret = secret.Trim();
+            return options;
         }
         catch (Exception ex)
         {

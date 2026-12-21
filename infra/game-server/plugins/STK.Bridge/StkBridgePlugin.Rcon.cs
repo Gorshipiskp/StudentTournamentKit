@@ -91,6 +91,11 @@ public sealed partial class StkBridgePlugin
     public void CmdReload(CCSPlayerController? caller, CommandInfo info)
     {
         var fresh = LoadConfig();
+        if (!fresh.IsConfigured())
+        {
+            info.ReplyToCommand("Проверьте конфигурацию. Оставлены предыдущие параметры.");
+            return;
+        }
         BridgeIdentity.CopyPublicFields(fresh, _config);
         Logger.LogInformation(
             "stk_reload match_id={MatchId} server_id={ServerId} platform={Platform}",
@@ -226,6 +231,7 @@ public sealed partial class StkBridgePlugin
 
     private void PersistIdentity()
     {
+        if (_botTest) return;
         try
         {
             BridgeIdentity.UpsertStringFields(
@@ -244,19 +250,8 @@ public sealed partial class StkBridgePlugin
 
     private void KickHeartbeat()
     {
-        RefreshPlayers();
-        object? players = null;
-        try
-        {
-            players = GamePlayerReader.Read();
-        }
-        catch
-        {
-            // heartbeat without roster
-        }
-
-        if (_heartbeat is null)
-            return;
-        _ = _heartbeat.SendOnceAsync(players);
+        if (_heartbeat is null) return;
+        RememberLiveState();
+        _ = SendStudioHeartbeat(_heartbeatCts?.Token ?? CancellationToken.None);
     }
 }
