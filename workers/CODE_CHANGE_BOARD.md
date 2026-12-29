@@ -8,6 +8,10 @@
 
 ## Ожидают обработки
 
+### 2026-12-29 — Повторный аудит Studio
+
+- apps/studio, scripts/package-studio-network.py — навигация, доступ по ролям, пульты, запись и архив карт серии, проверки в Chrome. [Сравнение экранов](../docs/studio/ux-audit.html).
+
 ### 2026-12-21 — Пульт камеры
 
 - apps/studio/camera.py и observer_input.py, контроль цели и срока команды, статусы в браузере, локальные ответы GSI. [Порядок проверки](../docs/studio/network.md).

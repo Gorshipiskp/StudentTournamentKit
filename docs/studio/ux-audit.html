@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>STK Studio · Аудит интерфейса и работы турнира</title>
+    <link rel="stylesheet" href="../../apps/studio/web/type.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #13151a;
+        --grey: #505966;
+        --paper: #eef0f3;
+        --accent: #d2fc4c;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          16px/1.53 Onest,
+          Arial,
+          sans-serif;
+      }
+      main,
+      nav,
+      footer {
+        max-width: 1230px;
+        padding-inline: clamp(16px, 5vw, 56px);
+        margin: auto;
+      }
+      header {
+        background: #101116;
+        color: white;
+      }
+      nav,
+      .heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      nav {
+        min-height: 74px;
+        padding-block: 16px;
+      }
+      .brand,
+      h1,
+      h2 {
+        font-family: Unbounded, Arial, sans-serif;
+        font-weight: 650;
+        line-height: 1.16;
+        letter-spacing: -0.036em;
+      }
+      .brand {
+        font-size: 19px;
+      }
+      .brand i {
+        color: var(--accent);
+        margin-right: 8px;
+        letter-spacing: -0.16em;
+      }
+      nav a,
+      nav span {
+        color: #d7dbe1;
+        font-size: 14px;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        opacity: 0.9;
+      }
+      section {
+        margin: 56px 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.2vw, 56px);
+        margin: 18px 0 22px;
+      }
+      h2 {
+        font-size: clamp(23px, 2.6vw, 34px);
+        margin: 12px 0 18px;
+      }
+      h3 {
+        margin: 0 0 7px;
+        font-size: 21px;
+        line-height: 1.25;
+      }
+      p {
+        margin: 0 0 14px;
+        color: var(--grey);
+      }
+      p:last-child {
+        margin-bottom: 0;
+      }
+      small {
+        font:
+          600 12px/1.45 "JetBrains Mono",
+          monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: #43556a;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: 0.87fr 1.3fr;
+        gap: clamp(20px, 4vw, 48px);
+        align-items: center;
+      }
+      .hero {
+        margin: 44px 0 34px;
+      }
+      .hero p {
+        font-size: 18px;
+      }
+      .image {
+        display: block;
+        border-radius: 13px;
+        overflow: hidden;
+        border: 1px solid #14233d1c;
+        background: white;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        background: #191c22;
+        border-radius: 20px;
+        gap: 1px;
+        margin: 0;
+      }
+      .summary > div {
+        padding: 24px;
+        color: #c5cbd6;
+      }
+      .summary b {
+        display: block;
+        color: var(--accent);
+        margin-bottom: 8px;
+        font-size: 20px;
+        line-height: 1.25;
+      }
+      article {
+        border-top: 1px solid #cbd1d9;
+        padding: 30px 0;
+      }
+      article.split {
+        grid-template-columns: 0.68fr 1.32fr;
+      }
+      article b {
+        color: var(--ink);
+      }
+      .compare {
+        border: none;
+        text-align: right;
+        min-width: 0;
+        padding: 0;
+        margin: 0;
+      }
+      .compare input {
+        position: absolute;
+        opacity: 0;
+      }
+      label {
+        display: inline-block;
+        background: #dfe3e9;
+        font-weight: 650;
+        font-size: 14px;
+        cursor: pointer;
+        padding: 9px 20px;
+        margin: 0 0 12px;
+        border-radius: 9px;
+      }
+      input:checked + label {
+        background: var(--ink);
+        color: var(--accent);
+      }
+      input:focus-visible + label,
+      a:focus-visible {
+        outline: 3px solid #328acf;
+        outline-offset: 3px;
+      }
+      input:first-of-type:checked ~ .after,
+      input:last-of-type:checked ~ .before {
+        display: none;
+      }
+      .duo {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+      }
+      .card {
+        background: white;
+        border-radius: 16px;
+        padding: clamp(15px, 2.4vw, 26px);
+      }
+      .card .image {
+        margin-top: 20px;
+      }
+      .mobile {
+        display: flex;
+        justify-content: center;
+        gap: 14px;
+        text-align: center;
+        align-items: flex-start;
+      }
+      .mobile > div {
+        max-width: 205px;
+        flex: 1;
+      }
+      .mobile b {
+        display: block;
+        margin-bottom: 10px;
+        font-size: 14px;
+      }
+      .highlight {
+        padding: clamp(19px, 4vw, 38px);
+        border-radius: 20px;
+        background: #1a1d23;
+        color: white;
+      }
+      .highlight p,
+      .highlight li {
+        color: #d9dfe9;
+      }
+      .highlight b,
+      .highlight small {
+        color: var(--accent);
+      }
+      ul,
+      ol {
+        padding-left: 1.3em;
+      }
+      li {
+        margin: 10px 0;
+      }
+      li::marker {
+        font-weight: bold;
+      }
+      .warning {
+        border-left: 4px solid #f1b85e;
+        padding-left: 16px;
+        margin: 22px 0;
+      }
+      code {
+        font-size: 0.92em;
+        overflow-wrap: anywhere;
+      }
+      footer {
+        padding-block: 26px 52px;
+        font-weight: 600;
+      }
+      @media (max-width: 850px) {
+        .split,
+        article.split,
+        .summary,
+        .duo {
+          grid-template-columns: 1fr;
+        }
+        section {
+          margin: 34px 0;
+        }
+        .summary > div {
+          padding: 18px 22px;
+        }
+        .summary > div + div {
+          border-top: 1px solid #fff2;
+        }
+        .hero {
+          margin: 30px 0;
+        }
+        .hero p {
+          font-size: 16px;
+        }
+        article {
+          padding: 24px 0;
+        }
+      }
+      @media print {
+        section,
+        article,
+        .card {
+          break-inside: avoid;
+        }
+        .compare label {
+          display: none;
+        }
+        header,
+        .summary,
+        .highlight {
+          print-color-adjust: exact;
+        }
+        section {
+          margin: 18px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong class="brand"><i>///</i> STK Studio</strong
+        ><span>29 декабря 2026</span><a href="#checks">Результаты проверки ↓</a>
+      </nav>
+    </header>
+    <main>
+      <section class="split hero">
+        <div>
+          <small>Повторный аудит · CS2</small>
+          <h1>От запуска<br />до финала</h1>
+          <p>
+            У организатора теперь три явных варианта старта. Для знакомства
+            откройте «Пробный матч», для проверки оборудования выберите
+            «Генеральная репетиция», для собственной сетки нажмите «Создать
+            турнир».
+          </p>
+          <p>
+            Сохранённую игру можно найти по команде. Дата, пара и статус
+            помогают отличить матчи с одинаковым названием.
+          </p>
+        </div>
+        <a
+          class="image"
+          href="audit-shots/home.png"
+          target="_blank"
+          rel="noopener"
+          ><img
+            src="audit-shots/home.png"
+            alt="Экран турниров с двумя сохранёнными играми и поиском"
+        /></a>
+      </section>
+      <section class="summary" aria-label="Главные изменения">
+        <div>
+          <b>Отдельный архив карт</b>У каждой карты серии свои демо, начало
+          записи и метки для нарезки.
+        </div>
+        <div>
+          <b>Пульт на ноутбуке</b>В Chrome при 1366 × 768 видны и обе сцены, и
+          кнопка переключения.
+        </div>
+        <div>
+          <b>66 + 55 тестов</b>Прошли проверки Studio и плагина. Физические
+          устройства ещё предстоит проверить вместе.
+        </div>
+      </section>
+      <section>
+        <small>01 / Рабочие места</small>
+        <h2>Что изменилось на экране</h2>
+        <p>
+          Переключайте «Было» и «Стало». Нажмите на снимок, чтобы открыть его
+          отдельно.
+        </p>
+        <article class="split">
+          <div>
+            <h3>Организатор</h3>
+            <p>
+              Раньше состояние роли и её ссылка были в разных местах. Теперь
+              <b>«Команда»</b> объединяет ссылки для браузера, а
+              <b>«Программы»</b> — приглашения для станций и источник OBS. Срок
+              задаётся перед выдачей. Видно, кто подключён и у кого ещё есть
+              доступ.
+            </p>
+            <p>
+              Обновление страницы возвращает на выбранную вкладку. Кнопка
+              браузера «Назад» возвращает к предыдущему разделу.
+            </p>
+          </div>
+          <fieldset class="compare" aria-label="Сравнение страницы доступа">
+            <input id="access1" type="radio" name="access" /><label
+              for="access1"
+              >Было</label
+            >
+            <input id="access2" type="radio" name="access" checked /><label
+              for="access2"
+              >Стало</label
+            >
+            <div class="before">
+              <a
+                class="image"
+                href="audit-shots/access-before.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/access-before.png"
+                  alt="Прежняя страница доступа с повтором ролей"
+              /></a>
+            </div>
+            <div class="after">
+              <a
+                class="image"
+                href="audit-shots/access.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/access.png"
+                  alt="Статус и выдача каждой роли в одной строке"
+              /></a>
+            </div>
+          </fieldset>
+        </article>
+        <article class="split">
+          <div>
+            <h3>Режиссёр</h3>
+            <p>
+              На ноутбуке нижняя часть кнопки «Показать» уходила за край.
+              Уменьшили отступы на невысоких экранах, оставили программу и
+              предпросмотр рядом. В пробном матче убрали недоступный повтор.
+            </p>
+            <p>
+              При работе с OBS пульт различает выбор сцены и подтверждение от
+              OBS. Второй повтор не запускается поверх первого, если OBS
+              сообщил, что повтор уже идёт.
+            </p>
+          </div>
+          <fieldset class="compare" aria-label="Сравнение режиссёрского пульта">
+            <input id="director1" type="radio" name="director" /><label
+              for="director1"
+              >Было</label
+            >
+            <input id="director2" type="radio" name="director" checked /><label
+              for="director2"
+              >Стало</label
+            >
+            <div class="before">
+              <a
+                class="image"
+                href="audit-shots/director-before.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/director-before.png"
+                  alt="Кнопка показа сцены внизу частично обрезана"
+              /></a>
+            </div>
+            <div class="after">
+              <a
+                class="image"
+                href="audit-shots/director.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/director.png"
+                  alt="Кнопка показа сцены целиком видна под предпросмотром"
+              /></a>
+            </div>
+          </fieldset>
+        </article>
+        <article class="split">
+          <div>
+            <h3>Работа с телефона</h3>
+            <p>
+              Семь ссылок занимали несколько строк. Теперь раздел выбирается в
+              верхнем меню. На ширине 375 пикселей виден первый шаг репетиции —
+              <b>«Пригласить сервер»</b>. В окне приглашения указано, куда его
+              вставить.
+            </p>
+            <p>
+              Судья видит паузу, проверку и результат серии. При потере сигнала
+              игровой счёт на пульте судьи заменяется прочерком.
+            </p>
+          </div>
+          <div class="mobile">
+            <div>
+              <b>Было</b
+              ><a
+                class="image"
+                href="audit-shots/mobile-before.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/mobile-before.png"
+                  alt="Старая навигация в несколько строк"
+              /></a>
+            </div>
+            <div>
+              <b>Стало</b
+              ><a
+                class="image"
+                href="audit-shots/mobile.png"
+                target="_blank"
+                rel="noopener"
+                ><img
+                  src="audit-shots/mobile.png"
+                  alt="Выпадающее меню и приглашение сервера"
+              /></a>
+            </div>
+          </div>
+        </article>
+        <div class="duo">
+          <div class="card">
+            <h3>Оператор и комментатор</h3>
+            <p>
+              При недоступной станции оператор видит, где запустить подключение.
+              Пока нет связи, выбрать игрока нельзя. Если видеоканал не
+              настроен, комментатор видит составы и пояснение.
+            </p>
+            <a
+              class="image"
+              href="audit-shots/operator.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="audit-shots/operator.png"
+                alt="Пульт оператора до подключения станции наблюдателя"
+            /></a>
+          </div>
+          <div class="card">
+            <h3>Выбор карты</h3>
+            <p>
+              Вместо списка названий появились превью. Выбранная карта выделена,
+              сыгранную нельзя выбрать повторно. В дуэли на карточках видны
+              исключённые карты.
+            </p>
+            <a
+              class="image"
+              href="audit-shots/maps.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="audit-shots/maps.png"
+                alt="Окно выбора карты с восемью превью"
+            /></a>
+          </div>
+        </div>
+      </section>
+      <section class="highlight">
+        <small>02 / BO3 и BO5</small>
+        <h2>Что происходило со второй картой</h2>
+        <p>
+          При смене карты могли сохраняться признаки завершения предыдущей
+          записи. Из-за этого следующая автозапись могла не стартовать, а старые
+          метки — попасть в новую игру. Теперь Studio начинает карту с чистым
+          состоянием камеры, повторов и записи. Расписание серии и настройка
+          автозаписи сохраняются.
+        </p>
+        <ol>
+          <li>
+            <b>Перед стартом</b> дождитесь готовности составов и записи. В
+            шоу-матче сначала завершите дуэль. Если остановить запись на
+            разминке, можно продолжить без новой записи или создать новую
+            репетицию для полного демо.
+          </li>
+          <li>
+            <b>После карты</b> откройте матч в обзоре или сетке. Найдите карту
+            по названию и счёту, скачайте её метки и прикреплённое демо. Запись
+            и загрузка защищены от одновременного изменения.
+          </li>
+          <li>
+            <b>На следующей карте</b> обновите приглашения и ссылку табло.
+            Проверьте картинку, звук и запись заново. Финальный счёт серии
+            показан по картам.
+          </li>
+        </ol>
+      </section>
+      <section id="checks">
+        <small>03 / Проверки и ограничения</small>
+        <h2>Что подтверждено</h2>
+        <div class="duo">
+          <div class="card">
+            <h3>На тестовом стенде</h3>
+            <ul>
+              <li>
+                В Chrome пройдены сетка на четыре команды, финал и экспорт
+                протокола, дуэль, пауза судьи, отзыв табло, роли и оформление.
+                Проверены размеры окна от 375 до 1920 пикселей.
+              </li>
+              <li>
+                В BO3 на Nuke поставлена метка. После перехода к следующей карте
+                из истории скачан JSON с Nuke и одной меткой. Итог серии — 2:0.
+              </li>
+              <li>
+                66 тестов Studio и 55 тестов STK.Bridge. Отдельно Studio и
+                модуль C# обменялись подписанными событиями с имитацией игровой
+                консоли. Проверены составы, пауза, продолжение, раунд и
+                победитель.
+              </li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Перед первым эфиром</h3>
+            <p>
+              Этот прогон проходил в изолированной базе на одном ПК. Клиент CS2,
+              реальный эфир OBS и физические ноутбуки в нём не участвовали.
+            </p>
+            <p>
+              Запустите закрытую репетицию по сети. Проверьте выбор игрока на
+              ноутбуке и результат в GOTV, звук и повторы на внешнем плеере.
+              Откройте скачанное демо и сверьте метку с видеозаписью.
+            </p>
+            <p class="warning">
+              В прошлом прогоне выделенный сервер иногда завершался с кодом
+              <code>0xC0000005</code> после сохранения архива. Причина остаётся
+              открытой. Сохраните исходное демо и проверьте повторный запуск.
+            </p>
+            <a href="network-report.html"
+              >Открыть список проверок репетиции →</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer><a href="network.md">Инструкция для трёх компьютеров</a></footer>
+  </body>
+</html>

@@ -198,6 +198,12 @@ def finish(t, m, winner, reason):
         dest["teams"][(m["number"] - 1) % 2] = victor
 
 
+def reset_broadcast(t):
+    t.update(scene="waiting", obs={}, ready={})
+    for key in ("focus", "replay", "save_at", "save_clip"):
+        t.pop(key, None)
+
+
 def result(t, m):
     need(
         m["status"] == "playing"
@@ -218,6 +224,7 @@ def result(t, m):
             "demo": m["demo"],
             "marks": m.get("marks", []),
             "record_at": m.get("record_at"),
+            "started_at": m.get("started_at"),
         }
     )
     wins = sum(x["winner"] == win for x in m["maps"])
@@ -238,10 +245,13 @@ def result(t, m):
         nxt.update(
             maps=previous,
             auto_demo=m.get("auto_demo", False),
+            scheduled=m["scheduled"],
             map=next(x for x in MAPS if x not in [r["name"] for r in previous]),
         )
+        # Clear optional per-map state too, especially GOTV finalisation and marks.
+        m.clear()
         m.update(nxt)
-        t.update(scene="waiting", obs={}, ready={})
+        reset_broadcast(t)
 
 
 def request(t, m, kind, loser=None):
@@ -397,6 +407,10 @@ def execute(t, action, d):
         )
         if action == "record":
             need(
+                t["format"] != "show" or m["bans"],
+                "Сначала завершите дуэль и выберите карту.",
+            )
+            need(
                 not m.get("recording")
                 and not m.get("demo")
                 and not m.get("stopped_at")
@@ -421,7 +435,8 @@ def execute(t, action, d):
             m["status"] == "done" and t["champion"] is None,
             "Сначала утвердите победителя.",
         )
-        t.update(current=t["current"] + 1, scene="waiting", obs={}, ready={})
+        t["current"] += 1
+        reset_broadcast(t)
         return "Открыта следующая пара"
     if action == "check":
         need(
@@ -480,11 +495,17 @@ def execute(t, action, d):
             )
         before = m["score"]
         m.update(score=score, gap=False, notice="", fx={})
+        if not t["live"]:
+            m["side"] = int(sum(score) >= 12)
         return f"Сверка {before} → {score} · {reason}"
     need(not m["pending"], "Дождитесь ответа сервера.")
     if action in ("map", "admit", "load", "start", "duel"):
         need(m["status"] == "ready", "Матч уже идёт.")
     if action == "map":
+        need(
+            not m.get("stopped_at") and not m.get("demo"),
+            "К этой карте уже привязана запись.",
+        )
         need(
             d["map"] in MAPS and d["map"] not in [x["name"] for x in m["maps"]],
             "Нужна новая карта.",

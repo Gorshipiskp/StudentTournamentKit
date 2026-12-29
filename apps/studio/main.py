@@ -50,9 +50,38 @@ def config(key):
     return os.getenv("STUDIO_" + key, "").strip()
 
 
+def cup_state(t, m):
+    if t["champion"] is not None:
+        return "done"
+    if t.get("shutdown") or t.get("server_exit") is not None:
+        return "stopped"
+    if not m:
+        return "draft"
+    if m["status"] == "done":
+        return "next"
+    if m.get("closing"):
+        return "archive"
+    if m["paused"]:
+        return "paused"
+    if m["review"] == "requested":
+        return "review"
+    return m["status"]
+
+
 def summary(t):
+    m = current(t)
     return {
         "practice": bool(t.get("practice")),
+        "created": t["created"],
+        "state": cup_state(t, m),
+        "pair": [t["teams"][i]["name"] for i in m["teams"]] if m else [],
+        "teams": [x["name"] for x in t["teams"] if x],
+        "registered": sum(bool(x) for x in t["teams"]),
+        "total": len(t["teams"]),
+        "winner": t["teams"][t["champion"]]["name"]
+        if t["champion"] is not None
+        else "",
+        "current": t["current"] + 1,
         **{k: t[k] for k in ("name", "live", "id", "champion", "size", "format")},
     }
 
@@ -79,10 +108,10 @@ def project(t, role):
         if role != "owner":
             game.pop("demo", None)
             game.pop("record_id", None)
-            if role not in ("director", "operator"):
+            if role not in ("director", "operator") or game is not m:
                 game.pop("marks", None)
-                for r in game["maps"]:
-                    r.pop("marks", None)
+            for r in game["maps"]:
+                r.pop("marks", None)
             if role in ("overlay", "watch"):
                 for key in (
                     "pending",
@@ -121,13 +150,8 @@ def create_app(folder=None, db_url=None, owner=None, workers=True):
     url = config("BRIDGE_URL")
     secret = config("BRIDGE_SECRET")
     live = bool(owner and url and len(secret) >= 24 and config("SERVER_ID"))
-    if not owner:
-        if any(t["live"] and not t.get("practice") for t in db.all()):
-            raise ValueError(
-                "Для доступа к сохранённым турнирам задайте STUDIO_PASSWORD."
-            )
-        if not db.all():
-            db.create(rules.create("Winter Open", 4, 5, demo=True))
+    if not owner and any(t["live"] and not t.get("practice") for t in db.all()):
+        raise ValueError("Для доступа к сохранённым турнирам задайте STUDIO_PASSWORD.")
     attempts = security.LoginAttempts()
     stations = practice.Stations()
     previews = {}
@@ -320,7 +344,7 @@ def create_app(folder=None, db_url=None, owner=None, workers=True):
         if (
             role in ("owner", "director", "operator")
             and t.get("obs")
-            and time.time() - t["obs"]["at"] < 5
+            and time.time() - t["obs"].get("at", 0) < 5
         ):
             image = previews.get(active(t))
             if image and image[0] == t["obs"]["at"]:
@@ -370,8 +394,8 @@ def create_app(folder=None, db_url=None, owner=None, workers=True):
                 version=data["version"],
                 who=role,
                 grant=token if role != "owner" else None,
-                # A cut updates the UI revision, without invalidating a judge's pending action.
-                bump_version=action != "focus",
+                # Broadcast cues must not invalidate a judge's pending action.
+                bump_version=action not in ("focus", "mark", "replay"),
             )
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
             raise Conflict("Проверьте введённые данные.")
@@ -457,6 +481,10 @@ def create_app(folder=None, db_url=None, owner=None, workers=True):
                 if game["id"] == match and (
                     game is current(t) or game["status"] == "done"
                 ):
+                    need(
+                        not game.get("recording") and not game.get("pending"),
+                        "Сначала остановите запись и дождитесь сервера.",
+                    )
                     return game, game
             raise Conflict("Неизвестная карта.")
 

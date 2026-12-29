@@ -1,4 +1,5 @@
-import { guide, connections, serverPanel, highlights } from "./rig.js";
+import { mapGrid } from "./workspace.js";
+import { connections, serverPanel, highlights } from "./rig.js";
 import { word, wave } from "./graphics.js";
 import { frame, team, esc, stage, maps, scenes } from "./cast.js";
 export const btn = (action, text, cls = "soft", disabled = false) =>
@@ -9,7 +10,7 @@ const title = (hint, name, controls = "") =>
   `<div class="title"><div><small>${hint}</small><h1>${name}</h1></div><div>${controls}</div></div>`;
 const playerRoles = ["Капитан", "Снайпер", "Стрелок", "Стрелок", "Поддержка"];
 const mode = (t) =>
-  t.practice ? "Репетиция CS2" : t.live ? "Турнир" : "Репетиция";
+  t.practice ? "С ботами" : t.live ? "Сервер CS2" : "Без сервера";
 const type = (t) =>
   t.format === "show" ? "Три дуэли" : t.format.toUpperCase();
 const pair = (t, m) =>
@@ -17,12 +18,18 @@ const pair = (t, m) =>
     .map((n) => (n == null ? "Победитель пары" : esc(t.teams[n].name)))
     .join("  /  ");
 const result = (t, m) => esc(t.teams[m.teams[m.winner]].name);
+const wins = (m) =>
+  [0, 1].map((n) => m.maps.filter((r) => r.winner === n).length);
 const score = (m) =>
-  m.status === "duel"
-    ? [0, 1].map((n) => m.duel.filter((x) => x === n).length).join(":")
-    : m.gap
-      ? "—"
-      : m.score.join(":");
+  m.status === "done" && m.reason === "Техническое поражение"
+    ? "ТП"
+    : m.status === "done" && m.maps.length > 1
+      ? wins(m).join(":")
+      : m.status === "duel"
+        ? [0, 1].map((n) => m.duel.filter((x) => x === n).length).join(":")
+        : m.gap
+          ? "—"
+          : m.score.join(":");
 export const names = {
   cup: "Турнир",
   director: "Режиссёр",
@@ -39,26 +46,20 @@ export const checkNames = {
   record: "Проверена локальная запись",
 };
 export function top(t, page, owner) {
-  return `<div class="brandWrap">${owner ? btn("home", word + "<span>Studio</span>", "brandBtn") : word}</div><nav>${Object.entries(
-    names,
-  )
-    .filter(([id]) => owner && (t.matches.length || id === "cup"))
-    .map(([id, name]) => btn("go:" + id, name, id === page ? "on" : ""))
-    .join(
-      "",
-    )}</nav><div>${tag(mode(t), t.live ? "" : "warn")}${owner ? btn("list", "Турниры ⌄", "") : ""}</div>`;
-}
-export function home(data) {
-  return (
-    title(
-      "STK STUDIO  /  COUNTER-STRIKE 2",
-      "Турниры",
-      btn("new", "＋ Создать турнир", "ink"),
-    ) +
-    guide(data) +
-    `<div class="tiles">${data.cups.map((t) => `<button data-act="open:${t.id}" class="feature">${wave()}<small>${mode(t)}   /   ${type(t)}</small><h2>${esc(t.name)}</h2><span>${t.size} × ${t.size}   ·   ${t.champion === null ? "Открыть" : "Завершён"} ↗</span></button>`).join("")}<button class="practice" data-act="sample"><b>Пробный матч →</b>Изучите пульт и пройдите проверку судьи на готовых составах.</button></div>` +
-    (data.local ? "" : btn("logout", "Выйти"))
+  const available = Object.entries(names).filter(
+    ([id]) =>
+      owner &&
+      (t.matches.length || id === "cup") &&
+      (id !== "operator" || t.live),
   );
+  const links = available
+    .map(([id, name]) => btn("go:" + id, name, id === page ? "on" : ""))
+    .join("");
+  const picker =
+    available.length > 1
+      ? `<select id="mobileView" aria-label="Открыть раздел">${available.map(([id, name]) => `<option value="${id}" ${id === page ? "selected" : ""}>${name}</option>`).join("")}</select>`
+      : "";
+  return `<div class="brandWrap">${owner ? btn("home", word + "<span>Studio</span>", "brandBtn") : word}</div><nav aria-label="Разделы">${links}</nav>${picker}<div>${tag(mode(t), t.live ? "" : "warn")}${owner ? btn("list", "Турниры ⌄", "") : ""}</div>`;
 }
 export const field = (title, key, value = "", options = "") =>
   `<label>${title}<input autocomplete="off" name="${key}" value="${esc(value)}" ${options}></label>`;
@@ -141,10 +142,7 @@ function fixtures(t, grid) {
     m.scheduled
       ? `<br><time>${new Date(m.scheduled * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>`
       : "";
-  const series = (m) =>
-    m.status === "done" && m.maps.length > 1
-      ? [0, 1].map((n) => m.maps.filter((r) => r.winner === n).length)
-      : m.score;
+  const series = (m) => (t.format !== "bo1" ? wins(m) : m.score);
   const status = (m) =>
     m.status === "done"
       ? tag("Победа · " + result(t, m))
@@ -156,14 +154,16 @@ function fixtures(t, grid) {
         : tag("Далее", "gray");
   if (!grid)
     return `<h3>Ход турнира</h3><div class="rows">${ms.map((m, i) => `<button data-act="match:${i}"><b>№ ${i + 1}</b><span>${stage(m)}${date(m)}</span><strong>${pair(t, m)}</strong>${status(m)}<b>↗</b></button>`).join("")}</div>`;
-  return `<div class="ladder">${[...new Set(ms.map((m) => m.stage))]
+  return `${t.format !== "bo1" ? '<p class="mutedInfo">В сетке указаны победы по картам. Нажмите на матч, чтобы посмотреть раунды.</p>' : ""}<div class="ladder">${[
+    ...new Set(ms.map((m) => m.stage)),
+  ]
     .map(
       (s, k) =>
         `<section>${ms
           .filter((m) => m.stage === s)
           .map(
             (m) =>
-              `<button class="slot ${m === ms[t.current] ? "current" : ""}" data-act="match:${ms.indexOf(m)}"><small>${stage(m)}${date(m)}</small>${m.teams.map((id, j) => `<div class="bar ${m.winner === j ? "won" : ""}">${id == null ? "Победитель матча " + (ms.indexOf(ms.find((x) => x.stage === s * 2 && x.number === 2 * m.number - 1 + j)) + 1) : team(t, id)}<b>${id == null || m.gap ? "–" : series(m)[j]}</b></div>`).join("")}${status(m)}</button>`,
+              `<button class="slot ${m === ms[t.current] ? "current" : ""}" data-act="match:${ms.indexOf(m)}"><small>${stage(m)}${date(m)}</small>${m.teams.map((id, j) => `<div class="bar ${m.winner === j ? "won" : ""}">${id == null ? "Победитель матча " + (ms.indexOf(ms.find((x) => x.stage === s * 2 && x.number === 2 * m.number - 1 + j)) + 1) : team(t, id)}<b>${id == null || m.gap ? "–" : m.reason === "Техническое поражение" ? (m.winner === j ? "✓" : "ТП") : series(m)[j]}</b></div>`).join("")}${status(m)}</button>`,
           )
           .join("")}</section>`,
     )
@@ -171,12 +171,31 @@ function fixtures(t, grid) {
 }
 export function detail(t, i) {
   const m = t.matches[i];
-  const mapRow = (r) =>
-    `<div class="bar"><b>${maps[r.name]}</b>${r.score.join(" : ")} ${r.demo ? btn("download:" + r.demo.key, "Скачать демо") : t.live && r.id ? btn("archive:" + r.id, "Загрузить демо") : ""}</div>`;
-  return `<p>${stage(m)} · ${pair(t, m)}</p>${m.status === "ready" ? btn("schedule:" + i, m.scheduled ? "Изменить время" : "Назначить время") : ""}${m.maps.map(mapRow).join("")}${!m.maps.length || m.status !== "done" || m.reason === "Техническое поражение" ? mapRow({ ...m, name: m.map }) : ""}<p>${m.winner !== null ? "Победитель · " + result(t, m) + " · " + m.reason : "Итог пока не утверждён"}</p>`;
+  const mapRow = (r, finished) => {
+    const current = i === t.current;
+    const upload =
+      t.live &&
+      r.id &&
+      !r.recording &&
+      !r.pending &&
+      (finished || (current && r.status === "playing") || r.status === "done");
+    const resultText = finished
+      ? r.score.join(" : ")
+      : r.gap
+        ? "Сверка"
+        : r.status === "ready"
+          ? "Предстоит"
+          : r.status === "duel"
+            ? "Дуэль"
+            : r.score.join(" : ");
+    return `<div class="mapRecord"><div class="bar"><b>${maps[r.name]}</b><span>${resultText}</span></div><div class="flex">${r.demo ? btn("download:" + r.demo.key, "Скачать демо") : upload ? btn("archive:" + r.id, "Загрузить демо") : ""}${r.marks?.length ? btn("moments:" + (finished ? r.id : ""), "Метки · " + r.marks.length) : ""}</div></div>`;
+  };
+  return `<p>${stage(m)} · ${pair(t, m)}</p>${m.status === "ready" ? btn("schedule:" + i, m.scheduled ? "Изменить время" : "Назначить время") : ""}${m.maps.map((r) => mapRow(r, true)).join("")}${!m.maps.length || m.status !== "done" || m.reason === "Техническое поражение" ? mapRow({ ...m, name: m.map }, false) : ""}<p>${m.winner !== null ? "Победитель · " + result(t, m) + " · " + m.reason : "Итог пока не утверждён"}</p>`;
 }
+const numberOfMap = (m) =>
+  m.maps.some((r) => r.id === m.id) ? m.maps.length : m.maps.length + 1;
 const tournamentChecks = (t) =>
-  `<article><small>РУЧНЫЕ ПРОВЕРКИ  /  КАРТА ${t.matches[t.current].maps.length + 1}</small>${Object.entries(
+  `<article><small>РУЧНЫЕ ПРОВЕРКИ  /  КАРТА ${numberOfMap(t.matches[t.current])}</small>${Object.entries(
     checkNames,
   )
     .map(
@@ -190,30 +209,58 @@ function demoControls(t, m) {
 }
 function liveOptions(t, m) {
   if (!t.live || (m.status === "done" && !m.recording)) return "";
+  const duelFirst = t.format === "show" && !m.bans.length;
   return `<article><div class="bar"><small>ИГРОВОЙ СЕРВЕР</small>${tag(m.blocks.includes("Нет свежего сигнала CS2") ? "Нет связи" : "Bridge " + esc(m.plugin || "на связи"), m.blocks.includes("Нет свежего сигнала CS2") ? "bad" : "")}</div><h3>${maps[m.map]}</h3><p>Свяжите сервер с этой картой. Введите в консоли сервера</p><div class="flex"><code>stk_matchid ${m.id}</code>${btn("copyid", "Скопировать команду")}</div>
  ${m.blocks.map((s) => `<p>•  ${esc(s)}</p>`).join("") || "<p>Составы и карта совпадают.</p>"}
  <div class="flex">${m.status === "ready" ? btn("staff", "Настроить допуск") + btn("load", "Загрузить карту", "soft", !m.admitted) : ""}
- </div><hr><small>ЗАПИСЬ GOTV</small>${m.status === "ready" && !m.recording ? btn("auto_demo", m.auto_demo ? "Автозапись включена" : "Включить автозапись", "soft", !!m.pending) : ""}<p>${m.recording ? "Запрос принят. Проверьте на сервере файл " + esc(m.recording) : m.demo ? "Файл прикреплён. Проверьте воспроизведение." : "Включите GOTV на сервере. После остановки загрузите готовый файл."}</p>
- <div class="flex">${m.recording ? btn("stop_record", "Остановить запись", "ink", !!m.pending) : btn("record", "Начать запись", "ink", !!m.pending || m.status === "duel" || !!m.demo || !!m.stopped_at)}
- ${m.demo ? btn("download:" + m.demo.key, "Скачать демо") : btn("archive", "Загрузить демо", "soft", !!m.recording)}</div></article>`;
+ </div><hr><small>ЗАПИСЬ GOTV</small>${m.status === "ready" && !m.recording && !m.demo && !m.stopped_at ? btn("auto_demo", m.auto_demo ? "Выключить автозапись" : "Включить автозапись", "soft", !!m.pending) : ""}<p>${m.recording ? "Запрос принят. Проверьте на сервере файл " + esc(m.recording) : m.demo ? "Файл прикреплён. Проверьте воспроизведение." : m.stopped_at ? "Запись остановлена. Дождитесь архива GOTV или загрузите демо вручную." : duelFirst ? "Запись станет доступна после дуэли и выбора карты." : m.auto_demo ? "Автозапись включена. Дождитесь готовности карты и обеих команд." : "Включите GOTV на сервере. После остановки загрузите готовый файл."}</p>
+ <div class="flex">${m.recording ? btn("stop_record", "Остановить запись", "ink", !!m.pending) : btn("record", "Начать запись", "ink", !!m.pending || duelFirst || !!m.demo || !!m.stopped_at)}
+ ${m.demo ? btn("download:" + m.demo.key, "Скачать демо") : btn("archive", "Загрузить демо", "soft", !!m.recording || !!m.pending || duelFirst)}</div></article>`;
 }
 function duel(t, m) {
-  const list = Object.keys(maps).filter(
-    (x) => !m.bans.includes(x) && !m.maps.some((r) => r.name === x),
-  );
   return `<article><small>ДУЭЛЬ   ${m.maps.length + 1}  /  ${m.duel.length} ИЗ 7</small>
- <h3>${m.veto ? esc(t.teams[m.teams[m.chooser]].name) + " исключает карту" : "Кто выиграл раунд?"}</h3><div class="flex">${m.veto ? list.map((x) => btn("ban:" + x, maps[x])).join("") : m.teams.map((n, j) => btn("duel_point:" + j, esc(t.teams[n].players[m.pair[j]].nick) + "  ·  " + m.duel.filter((x) => x === j).length)).join("")}</div><p>Результат дуэли отмечает оператор. Баны после 3, 6 и 7 раундов.</p></article>`;
+ <h3>${m.veto ? esc(t.teams[m.teams[m.chooser]].name) + " исключает карту" : "Кто выиграл раунд?"}</h3><div class="flex">${m.veto ? mapGrid(m, true) : m.teams.map((n, j) => btn("duel_point:" + j, esc(t.teams[n].players[m.pair[j]].nick) + "  ·  " + m.duel.filter((x) => x === j).length)).join("")}</div><p>Раунды отмечает режиссёр или организатор. Карты исключают после 3, 6 и 7 раундов.</p></article>`;
 }
-function actions(t, m) {
+function actions(t, m, now) {
   if (m.status === "duel") return duel(t, m);
-  if (m.status === "done")
-    return `<article class="next"><small>${t.champion !== null ? "ЧЕМПИОН ТУРНИРА" : "ПОБЕДИТЕЛЬ МАТЧА"}</small>${team(t, m.teams[m.winner])}${t.live && !m.demo ? btn("archive", "Загрузить демо") : ""}${t.champion !== null ? btn("export", "Скачать протокол", "ink") : btn("next", "Следующий матч →", "ink")}</article>`;
+  const review = m.review !== "none";
+  if (m.status === "done") {
+    const locked = !!m.pending || !!m.recording;
+    return `<article class="next"><small>${t.champion !== null ? "ЧЕМПИОН ТУРНИРА" : "ПОБЕДИТЕЛЬ МАТЧА"}</small>${team(t, m.teams[m.winner])}${m.reason === "Техническое поражение" ? "<span>Техническое поражение соперника</span>" : ""}${t.practice ? "" : m.demo ? btn("download:" + m.demo.key, "Скачать демо") : t.live && !locked ? btn("archive", "Загрузить демо") : ""}${t.champion !== null ? btn("export", "Скачать протокол", "ink") : btn("next", "Следующий матч →", "ink", locked)}${locked ? "<p>Завершите запись и дождитесь сервера.</p>" : ""}</article>`;
+  }
   if (m.status === "ready") {
     const pairNeeded = t.format === "show" && !m.bans.length;
-    return `<article class="next"><small>КАРТА ${m.maps.length + 1}  /  ${type(t)}</small><h3>${maps[m.map]}</h3>${!t.practice && !pairNeeded && !m.bans.length ? btn("map", "Сменить карту") : ""}${pairNeeded ? btn("duel", "Выбрать дуэлянтов", "ink") : btn("start", "Начать игру →", "ink", m.blocks.length > 0 || (m.auto_demo && !m.recording) || t.shutdown || t.server_exit != null)}${m.blocks.length ? esc(m.blocks[0]) : ""}</article>`;
+    const stopped = t.shutdown || t.server_exit != null;
+    const archived = m.stopped_at || m.demo;
+    const blocked =
+      (archived && m.auto_demo
+        ? "Новая запись для этой карты недоступна."
+        : "") ||
+      m.blocks[0] ||
+      (m.auto_demo && !m.recording ? "Ждём начала записи GOTV." : "");
+    if (t.practice && (stopped || (!m.last && !t.stations?.roles?.server)))
+      return `<article class="next"><small>РЕПЕТИЦИЯ · DUST II</small><h3>${stopped ? "Сервер остановлен" : "Подключите сервер"}</h3><p>${stopped ? "Сохранённые данные останутся в этом турнире." : "Запустите STK Station.cmd на сервере и вставьте приглашение."}</p>${stopped ? btn("practice", "Создать ещё одну", "ink") : btn("link:server", "Пригласить сервер →", "ink")}</article>`;
+    return `<article class="next"><small>КАРТА ${numberOfMap(m)}  /  ${type(t)}</small><h3>${maps[m.map]}</h3>${!t.practice && !pairNeeded && !m.bans.length && !archived ? btn("map", "Сменить карту", "soft", !!m.pending || !!m.recording) : ""}${pairNeeded ? btn("duel", "Выбрать дуэлянтов", "ink", !!m.pending || !!m.recording) : archived && m.auto_demo ? btn("auto_demo", "Отключить автозапись", "ink", !!m.pending) : btn("start", archived ? "Начать без новой записи →" : "Начать игру →", "ink", !!blocked || stopped)}${!pairNeeded && blocked ? `<p>${esc(blocked)}</p>` : ""}</article>`;
   }
-  return `<article class="next"><small>КАРТА ${m.maps.length + 1}  /  ${maps[m.map].toUpperCase()}</small>${m.review !== "none" ? btn("go:judge", "Открыть проверку →", "ink") : btn("go:director", "Пульт режиссёра →", "ink")}
- ${btn("score", "Сверить счёт")}${m.recording ? btn("close_map", "Завершить карту и сохранить демо", "ink", !!m.pending) : btn("result", "Утвердить итог карты", "soft", m.review !== "none" || m.gap || !!m.recording || (m.closing && !m.demo) || !!m.pending || m.score[0] === m.score[1])}</article>`;
+  const problem = review
+    ? "Идёт судейская проверка."
+    : m.pending
+      ? "Ждём ответ сервера."
+      : m.paused
+        ? "Снимите паузу в игре."
+        : m.gap
+          ? "Сверьте счёт с сервером."
+          : m.score[0] === m.score[1]
+            ? "При равном счёте карту завершить нельзя."
+            : m.closing && !m.demo
+              ? "Ждём файл демо. При необходимости загрузите его вручную."
+              : t.live && (now - m.last > 15 || m.server_map !== m.map)
+                ? "Проверьте сигнал и карту сервера."
+                : "";
+  return `<article class="next"><small>КАРТА ${numberOfMap(m)}  /  ${maps[m.map].toUpperCase()}</small>
+  ${review ? btn("go:judge", "Открыть проверку →", "ink") : m.closing ? `<h3>${m.demo ? "Демо сохранено" : "Сохраняем демо"}</h3>` : btn("go:director", "Пульт режиссёра →", "ink")}
+  ${btn("score", "Сверить счёт", "soft", !!m.pending)}${m.recording ? btn("close_map", "Завершить карту и сохранить демо", "ink", !!problem) : btn("result", "Утвердить итог карты", m.closing ? "ink" : "soft", !!problem)}
+  ${problem ? `<p>${problem}</p>` : ""}</article>`;
 }
 export function notice(m) {
   const warning =
@@ -290,11 +337,11 @@ export function organizer(t, m, tab, log, now, catalog, media) {
   const tabs = ["Обзор", "Сетка", "Участники", "Проверки", "Журнал"];
   if (!m) tab = 2;
   const header = title(
-    `${mode(t).toUpperCase()}   /   CS2   /   ${t.size} × ${t.size}   /   ${type(t)}`,
+    `${mode(t).toUpperCase()}   /   ${t.size} × ${t.size}   /   ${type(t)}`,
     esc(t.name),
     m
       ? btn("design", "Оформление", "soft") +
-          btn("go:access", "Пригласить команду эфира ↗", "ink")
+          btn("go:access", "Пригласить команду ↗", "ink")
       : "",
   );
   const bar = m
@@ -313,7 +360,7 @@ export function organizer(t, m, tab, log, now, catalog, media) {
     header +
     bar +
     notice(m) +
-    `<div class="adminrow"><section class="feature">${wave()}<small>${stage(m)}   /   ${m.status === "done" ? "ЗАВЕРШЁН" : m.status === "ready" ? "ПОДГОТОВКА" : m.status === "duel" ? "ДУЭЛЬ" : m.paused ? "ПАУЗА" : "В ИГРЕ"}</small><div class="face">${team(t, m.teams[0])}<b>${score(m)}</b>${team(t, m.teams[1])}</div><span>${maps[m.map]}   /   ${type(t)} ${m.maps.length ? "   /   По картам " + [0, 1].map((n) => m.maps.filter((r) => r.winner === n).length).join(":") : ""}</span></section>${actions(t, m)}</div>${t.practice ? serverPanel(t, m, now) + connections(t) : liveOptions(t, m)}${demoControls(t, m)}${fixtures(t, false)}`
+    `<div class="adminrow"><section class="feature">${wave()}<small>${stage(m)}   /   ${m.status === "done" ? "ЗАВЕРШЁН" : m.status === "ready" ? "ПОДГОТОВКА" : m.status === "duel" ? "ДУЭЛЬ" : m.paused ? "ПАУЗА" : "В ИГРЕ"}</small><div class="face">${team(t, m.teams[0])}<b>${score(m)}</b>${team(t, m.teams[1])}</div><span>${m.status === "done" && m.maps.length > 1 ? "По картам · " + type(t) : maps[m.map] + "   /   " + type(t) + (m.maps.length && m.status !== "done" ? "   /   По картам " + wins(m).join(":") : "")}</span></section>${actions(t, m, now)}</div>${t.practice ? (!m.last && !t.shutdown && t.server_exit == null && !t.stations?.roles?.server ? "" : serverPanel(t, m, now)) + connections(t) : liveOptions(t, m)}${demoControls(t, m)}${fixtures(t, false)}`
   );
 }
 function journal(log) {
@@ -331,6 +378,17 @@ export function director(t, m, preview, log, now) {
   const obs = t.obs,
     online = now - obs.at < 6;
   const actual = t.live ? (online ? obs.scene : null) : t.scene;
+  const same = actual === preview && t.scene === preview;
+  const waiting = t.live && online && t.scene === preview && !same;
+  const cutLabel = same
+    ? "В программе"
+    : waiting
+      ? "Ждём OBS…"
+      : t.live && !online
+        ? "Выбрать для OBS"
+        : t.live
+          ? "Переключить OBS →"
+          : "Показать →";
   const program =
     online && obs.preview
       ? `<div class="frame"><img class="programShot" src="data:image/jpeg;base64,${esc(obs.preview)}" alt="Кадр из OBS"></div>`
@@ -352,11 +410,19 @@ export function director(t, m, preview, log, now) {
         ),
         tag(online ? "OBS на связи" : "Нет OBS", online ? "" : "bad"),
         tag(
-          online && obs.stream ? "Выход включён" : "Выход не подтверждён",
-          "warn",
+          online
+            ? obs.stream
+              ? "Идёт эфир"
+              : "Эфир выключен"
+            : "Эфир не подтверждён",
+          online && obs.stream ? "red" : "gray",
         ),
         tag(
-          online && obs.record ? "Идёт запись" : "Запись не подтверждена",
+          online
+            ? obs.record
+              ? "Идёт запись"
+              : "Запись выключена"
+            : "Запись не подтверждена",
           online && obs.record ? "" : "warn",
         ),
       ]
@@ -367,30 +433,54 @@ export function director(t, m, preview, log, now) {
       "Пульт режиссёра",
       btn("delay", "Сдвиг графики · " + t.delay + " с"),
     ) +
-    `<div class="strip">${status.join("")}${tag("Запрошено · " + scenes[t.scene], "gray")}</div>${notice(m)}${highlights(t, m, true)}
+    `<div class="strip">${status.join("")}${t.live && actual !== t.scene ? tag("Выбрано · " + scenes[t.scene], "gray") : ""}</div>${notice(m)}${highlights(t, m, true, now)}
  <div class="two"><section><div class="label">${tag(t.live ? (online && obs.preview ? "OBS · контрольный кадр" : "Сцена OBS · схема") : "Программа", "red")}<b>${esc(scenes[actual] || actual || "—")}</b></div>${program}</section><section><div class="label">${tag("Предпросмотр", "lime")}<b>${scenes[preview]}</b></div>${frame(t, preview, now)}</section></div>
- <div class="bar switch"><div class="tabs">${choices.map(([s, name]) => btn("preview:" + s, name, preview === s ? "on" : "")).join("")}</div>${btn("cut", actual === preview ? "В программе" : t.live ? "Переключить OBS →" : "Показать →", "accent", actual === preview && t.scene === preview)}</div>
+ <div class="bar switch"><div class="tabs">${choices.map(([s, name]) => btn("preview:" + s, name, (preview === s ? "on" : "") + (s === actual ? " onAir" : ""))).join("")}</div>${btn("cut", cutLabel, "accent", same || waiting)}</div>
  <div class="two">${m.status === "duel" ? duel(t, m) : tournamentChecks(t)}${journal(log.slice(0, 4))}</div>`
   );
 }
-export function judge(t, m) {
+export function judge(t, m, now) {
+  const stale =
+    t.live &&
+    m.status === "playing" &&
+    !m.closing &&
+    (now - m.last > 15 || m.server_map !== m.map);
   const state =
     m.status === "done"
       ? "done"
-      : m.status !== "playing" || m.closing
-        ? "waiting"
-        : m.review;
+      : m.closing
+        ? "closing"
+        : stale
+          ? "stale"
+          : m.status !== "playing"
+            ? "waiting"
+            : m.review;
   const info = {
     done: [
       "Итог утверждён",
       "Победитель · " + (m.winner === null ? "" : result(t, m)),
     ],
     waiting: ["Ждём начала", "Проверка доступна во время игры."],
+    closing: [
+      "Карта завершена",
+      m.demo
+        ? "Запись сохранена. Организатор сверяет итог."
+        : "Ожидаем сохранения демо.",
+    ],
+    stale: [
+      "Нет актуальных данных CS2",
+      "Проверьте связь с сервером и карту. Кнопки вернутся после обновления.",
+    ],
     none: [
       "Нужна проверка?",
       "Пауза будет запрошена в начале следующего раунда.",
     ],
-    requested: ["Запрос отправлен", "Дождитесь подтверждения паузы."],
+    requested: [
+      "Проверка запрошена",
+      t.live
+        ? "Пауза сработает на следующей закупке. Можно запросить её сразу."
+        : "Нажмите «Начало закупки», чтобы поставить пробный матч на паузу.",
+    ],
     paused: [
       "Игра на паузе",
       t.practice
@@ -398,38 +488,7 @@ export function judge(t, m) {
         : "Продолжите игру или укажите проигравшую команду.",
     ],
   }[state];
-  return `<article class="phone"><div class="bar">${word}<small>СУДЬЯ   /   ${stage(m)}</small></div><div class="mobileScore">${m.teams.map((n, i) => `<div>${team(t, n)}<b>${m.gap ? "—" : m.score[i]}</b></div>`).join("")}</div>
- <div>${maps[m.map]}  /  ${mode(t)}</div><hr>${notice(m)}<h3>${info[0]}</h3><p>${info[1]}</p>
- <div class="cta">${m.pending ? "Ждём сервер…" : state === "none" ? btn("review", "Запросить проверку", "accent") : state === "requested" ? (m.error ? "" : btn("cancel", "Отменить запрос")) + btn("pause", t.live ? "Запросить паузу сейчас" : "Репетиция · начало закупки", "soft") : state === "paused" ? btn("resume", "Продолжить игру", "accent") + (t.practice ? [] : m.teams).map((n, i) => btn("loss:" + i, "Техпоражение · " + esc(t.teams[n].name), "danger")).join("") : ""}</div></article>`;
-}
-export function access(t, m, links, hours) {
-  const list = {
-    judge: "Судья",
-    operator: "Оператор камеры",
-    director: "Режиссёр",
-    watch: "Комментатор · WHEP",
-    overlay: "Табло · источник браузера OBS",
-    ...(t.practice
-      ? { server: "Сервер с ботами · STK Station.cmd" }
-      : t.live
-        ? { archive: "Архив GOTV · STK Station.cmd" }
-        : {}),
-    ...(t.live ? { camera: "Станция наблюдателя · STK Station.cmd" } : {}),
-    ...(t.live
-      ? { agent: "Управление OBS · STK OBS.cmd", publish: "Публикация WHIP" }
-      : {}),
-  };
-  return (
-    title(stage(m) + "   /   " + pair(t, m), "Доступ к карте") +
-    connections(t, true) +
-    `<div class="accessHeader"><div><h3>Срок новых ссылок</h3><p>${links.local ? "Локальная репетиция. Ссылки открываются на этом компьютере." : "Доступ прекращается при смене карты. Передавайте ссылки лично."}</p></div><div class="tabs">${[1, 4, 12, 24].map((h) => btn("hours:" + h, h + " ч", h === hours ? "on" : "")).join("")}</div></div>
- ${Object.entries(list)
-   .map(
-     ([id, label]) =>
-       `<div class="checkrow"><strong>${label}</strong><span>${links.counts[id] ? tag("Выдано · " + links.counts[id]) : tag("Не выдано", "gray")}</span>${btn("link:" + id, ["publish"].includes(id) ? "Выдать ключ" : "Получить ссылку")}${btn("revoke:" + id, "Отозвать", "danger", !links.counts[id])}</div>`,
-   )
-   .join(
-     "",
-   )}<p>Отзыв закрывает новые запросы. Активную видеосессию завершите в медиасервере.</p><p>ID турнира   ${t.id}   /   ID карты   ${m.id}</p>`
-  );
+  return `<article class="phone"><div class="bar">${word}<small>СУДЬЯ   /   ${stage(m)}</small></div><div class="mobileScore">${m.teams.map((n, i) => `<div>${team(t, n)}<b>${m.gap || stale ? "—" : m.status === "done" && m.maps.length > 1 ? wins(m)[i] : m.score[i]}</b></div>`).join("")}</div>
+ <div>${m.status === "done" && m.maps.length > 1 ? "Итог по картам" : maps[m.map]}  /  ${mode(t)}</div><hr>${notice(m)}<h3>${info[0]}</h3><p>${info[1]}</p>
+ <div class="cta">${m.pending ? "Ждём сервер…" : state === "none" ? btn("review", "Запросить проверку", "accent") : state === "requested" ? (m.error ? "" : btn("cancel", "Отменить запрос")) + btn("pause", t.live ? "Запросить паузу сейчас" : "Начало закупки", "accent") : state === "paused" ? btn("resume", "Продолжить игру", "accent") + (t.practice ? [] : m.teams).map((n, i) => btn("loss:" + i, "Техпоражение · " + esc(t.teams[n].name), "danger")).join("") : ""}</div></article>`;
 }

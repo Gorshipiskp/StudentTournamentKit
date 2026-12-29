@@ -19,9 +19,11 @@ files += [
         "infra/game-server/start-stk-bots.cmd",
         "docs/studio/network.md",
         "docs/studio/network-report.html",
+        "docs/studio/ux-audit.html",
     )
 ]
 files += list((root / "docs/studio/network-shots").glob("*.png"))
+files += list((root / "docs/studio/audit-shots").glob("*.png"))
 files += list(src.glob("*.py")) + list(src.glob("requirements*.txt"))
 files += [
     f
@@ -34,6 +36,7 @@ with ZipFile(dest, "w", compression=ZIP_DEFLATED) as out:
         (
             "STK Studio   /   Генеральная репетиция\r\n\r\n"
             "Распакуйте архив целиком. Откройте docs/studio/network-report.html.\r\n"
+            "Обзор новых экранов и архива карт в docs/studio/ux-audit.html.\r\n"
             "На основном ПК запустите STK Network.cmd. Нужен Python 3.11 или 3.12.\r\n"
             "При первом запуске требуется интернет для установки зависимостей.\r\n"
             "На ноутбуках откройте приглашения в браузере.\r\n"

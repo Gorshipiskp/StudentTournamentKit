@@ -6,15 +6,22 @@ import {
   field,
   select,
   top,
-  home,
+  names,
   cupForm,
   teamForm,
   detail,
   organizer,
   director,
   judge,
-  access,
 } from "./panels.js";
+import {
+  home,
+  homeHeader,
+  cupRows,
+  access,
+  roles,
+  mapGrid,
+} from "./workspace.js";
 import { watch, disconnect, connect } from "./watch.js";
 const $ = (s) => document.querySelector(s);
 const header = $("header"),
@@ -95,6 +102,7 @@ function clear() {
   dialog.close();
   main.replaceChildren();
   main.lastMarkup = null;
+  header.lastMarkup = null;
   header.hidden = true;
   document.body.className = "";
   main.className = "";
@@ -122,11 +130,15 @@ function fail(err) {
     login(err.message);
     return;
   }
-  if (dialog.open)
-    dialog.querySelector("output").textContent = err.status
-      ? err.message
-      : "Нет ответа. Проверьте соединение и данные.";
-  else if (role !== "overlay")
+  if (dialog.open) {
+    const output = dialog.querySelector("output");
+    if (output) {
+      output.textContent = err.status
+        ? err.message
+        : "Нет ответа. Проверьте соединение и данные.";
+      output.scrollIntoView({ block: "nearest" });
+    }
+  } else if (role !== "overlay")
     flash(
       err.status ? err.message : "Нет ответа. Проверяем связь…",
       !err.status,
@@ -141,6 +153,9 @@ function modal(title, text, button = "", fn = null) {
   submit = fn;
   dialog.innerHTML = `<form><h3>${esc(title)}</h3>${text}<output role="alert"></output><div class="flex">${btn("close", button ? "Отмена" : "Закрыть")}${button ? `<button class="accent">${button}</button>` : ""}</div></form>`;
   if (!dialog.open) dialog.showModal();
+  dialog
+    .querySelector(".mapPicker input:checked")
+    ?.focus({ preventScroll: true });
 }
 function login(message = "") {
   modal(
@@ -156,23 +171,53 @@ function login(message = "") {
     },
   );
 }
-async function list(first = false) {
+function remember(replace = false) {
+  if (guest || isSource) return;
+  const state = { studio: true, id, page, tab };
+  if (
+    !replace &&
+    id === history.state?.id &&
+    page === history.state?.page &&
+    tab === history.state?.tab
+  )
+    return;
+  history[replace ? "replaceState" : "pushState"](state, "", location.pathname);
+}
+async function list(restore = false) {
   clear();
   catalog = await api("/cups");
-  if (first && catalog.cups.length) return openCup(catalog.cups[0].id);
+  const dest = restore && history.state?.studio ? history.state : null;
+  if (dest?.id && catalog.cups.some((c) => c.id === dest.id))
+    return openCup(dest.id, dest);
+  page = "list";
+  tab = 0;
+  document.title = "Турниры · STK Studio";
   document.body.className = "light";
-  main.className = "cup";
+  main.className = "cup lobby";
+  header.hidden = false;
+  header.innerHTML = homeHeader(catalog.local);
   main.innerHTML = home(catalog);
+  const search = $("#findCup");
+  if (search)
+    search.oninput = () =>
+      ($("#cupRows").innerHTML = cupRows(catalog, search.value));
+  remember(restore);
+  window.scrollTo(0, 0);
 }
-async function openCup(key) {
+async function openCup(key, dest = null) {
   clear();
   id = key;
   role = "";
-  tab = 0;
+  tab = dest?.tab ?? 0;
   preview = "teams";
-  page = "cup";
+  page = dest && Object.hasOwn(names, dest.page) ? dest.page : "cup";
   await refresh(true);
+  if (!guest) remember(!!dest);
+  window.scrollTo(0, 0);
 }
+window.addEventListener("popstate", () => {
+  if (!guest && !isSource) guard(() => list(true), true);
+});
 async function refresh(force = false) {
   if (!id) return;
   const seq = ++epoch;
@@ -214,7 +259,14 @@ async function refresh(force = false) {
   log = res.log;
   media = res.media;
   if (role !== "owner") page = role;
+  else if (!match() || (page === "operator" && !t.live)) page = "cup";
   if (old !== match()?.id) {
+    if (old && dialog.open) {
+      dialog.close();
+      flash("Карта сменилась. Откройте настройки заново.");
+    }
+    if (old && role === "owner" && t.live)
+      flash("Новая карта. Обновите приглашения и ссылку табло.", true);
     if (page === "access") links = await api(path() + "/links");
     queue = [];
     shown = null;
@@ -241,6 +293,7 @@ function paint(element, markup) {
 function render() {
   if (!t) return;
   const m = match();
+  document.title = (names[page] || "Studio") + " · " + t.name;
   if (role === "overlay") {
     document.body.className = "source";
     while (queue.length && queue[0].at <= now()) shown = queue.shift().data;
@@ -265,7 +318,7 @@ function render() {
   if (page === "access") paint(main, access(t, m, links, hours));
   if (page === "director") paint(main, director(t, m, preview, log, now()));
   if (page === "operator") paint(main, operator(t, m, now()));
-  if (page === "judge") paint(main, judge(t, m));
+  if (page === "judge") paint(main, judge(t, m, now()));
   if (page === "overlay") {
     let body = frame(t, t.scene, now());
     if (!document.fullscreenElement)
@@ -292,7 +345,10 @@ async function change(action, data = {}, version = t.version) {
         refresh().catch(fail);
     }, 230);
   }
-  if (action === "seed") tab = 0;
+  if (action === "seed") {
+    tab = 0;
+    remember(true);
+  }
   await refresh(true);
   return applied;
 }
@@ -333,29 +389,40 @@ async function act(button) {
       });
     case "close_map":
       return confirm(
-        "Завершить карту?",
-        "Studio остановит запись и дождётся демо. Подтвердите результат после сверки.",
+        "Завершить карту " + maps[m.map] + "?",
+        esc(t.teams[m.teams[0]].name) +
+          " " +
+          m.score.join(" : ") +
+          " " +
+          esc(t.teams[m.teams[1]].name) +
+          ". Studio остановит запись и перестанет учитывать новые раунды этой карты. Итог утверждается после сохранения демо.",
         "close_map",
       );
     case "shutdown":
       return confirm(
         "Остановить тестовый сервер?",
-        "Для следующего запуска создайте новую репетицию.",
+        m.status === "done"
+          ? "Для следующего запуска создайте новую репетицию."
+          : "Матч ещё не завершён. После остановки продолжить эту репетицию будет нельзя.",
         "shutdown",
       );
     case "mark":
       await send("mark");
       return flash("Момент отмечен");
     case "moments": {
+      const saved = v
+        ? t.matches.flatMap((game) => game.maps).find((r) => r.id === v)
+        : m;
+      if (!saved?.marks?.length) return flash("Для этой карты нет меток.");
       const blob = new Blob(
         [
           JSON.stringify(
             {
-              match: m.id,
-              map: m.map,
-              started: m.started_at,
-              record: m.record_at,
-              marks: m.marks,
+              match: saved.id,
+              map: saved.map || saved.name,
+              started: saved.started_at,
+              record: saved.record_at,
+              marks: saved.marks,
             },
             null,
             2,
@@ -365,7 +432,7 @@ async function act(button) {
       );
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = m.id + ".json";
+      a.download = saved.id + ".json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       return;
@@ -390,6 +457,8 @@ async function act(button) {
       if (v === "access") links = await api(path() + "/links");
       disconnect();
       page = v;
+      if (v === "cup") tab = 0;
+      remember();
       render();
       window.scrollTo(0, 0);
       return;
@@ -414,10 +483,23 @@ async function act(button) {
       hours = +v;
       return render();
     case "copyid":
-      await navigator.clipboard.writeText("stk_matchid " + m.id);
-      return flash("Команда скопирована");
+      try {
+        await navigator.clipboard.writeText("stk_matchid " + m.id);
+        return flash("Команда скопирована");
+      } catch {
+        return modal(
+          "Команда сервера",
+          field(
+            "Скопируйте через Ctrl+C",
+            "command",
+            "stk_matchid " + m.id,
+            "readonly",
+          ),
+        );
+      }
     case "tab":
       tab = +v;
+      remember();
       return render();
     case "preview":
       preview = v;
@@ -493,7 +575,9 @@ async function act(button) {
     case "stop_record":
       return confirm(
         "Остановить запись GOTV?",
-        "Команда остановит текущую запись на сервере. Дождитесь сохранения файла.",
+        m.status === "ready"
+          ? "В демо останется только разминка. Для этой карты начать запись заново не получится."
+          : "Команда остановит текущую запись на сервере. Дождитесь сохранения файла.",
         "stop_record",
       );
     case "load":
@@ -503,21 +587,7 @@ async function act(button) {
         "load",
       );
     case "map":
-      return modal(
-        "Выбор карты",
-        select(
-          "Карта",
-          "map",
-          Object.fromEntries(
-            Object.entries(maps).filter(
-              ([id]) => !m.maps.some((r) => r.name === id),
-            ),
-          ),
-          m.map,
-        ),
-        "Выбрать",
-        (f) => send("map", f),
-      );
+      return modal("Выбор карты", mapGrid(m), "Выбрать", (f) => send("map", f));
     case "duel":
       return modal(
         "Участники дуэли",
@@ -589,6 +659,9 @@ async function act(button) {
           " " +
           esc(t.teams[m.teams[1]].name) +
           ". Исправить итог после утверждения нельзя." +
+          (t.live && t.format !== "bo1"
+            ? " Для следующей карты потребуются новые ссылки."
+            : "") +
           (t.live && !m.demo
             ? " Демо пока не загружено. Сохраните его до смены карты."
             : ""),
@@ -630,8 +703,8 @@ async function act(button) {
       );
     case "revoke":
       return modal(
-        "Отозвать доступ?",
-        "Все ссылки этой роли перестанут действовать для новых запросов.",
+        "Отозвать доступ · " + roles[v][0] + "?",
+        "Перестанут действовать все приглашения этой роли на текущую карту. Активную видеосессию нужно завершить отдельно.",
         "Отозвать",
         async () => {
           await api(path() + "/links", { role: v, match: m.id, revoke: true });
@@ -661,7 +734,7 @@ async function act(button) {
           key +
           (station && fingerprint ? "&pin=" + fingerprint : "");
       return modal(
-        "Доступ на " + hours + " ч",
+        roles[v][0] + " · " + hours + " ч",
         field(
           station ? "Приглашение для программы" : raw ? "Ключ" : "Ссылка",
           "share",
@@ -669,6 +742,9 @@ async function act(button) {
           "readonly",
         ) +
           btn("copy", "Скопировать", "accent") +
+          (links.local && !raw
+            ? "<p><b>Только на этом компьютере.</b> Для ноутбуков запустите STK Network.cmd и создайте репетицию в сетевом режиме.</p>"
+            : "") +
           (station
             ? "<p>Вставьте приглашение в окно " +
               (v === "agent" ? "STK OBS.cmd" : "STK Station.cmd") +
@@ -683,36 +759,77 @@ async function act(button) {
     case "copy": {
       const input = dialog.querySelector("input");
       input.select();
-      await navigator.clipboard.writeText(input.value);
-      button.textContent = "Скопировано";
+      try {
+        await navigator.clipboard.writeText(input.value);
+        button.textContent = "Скопировано";
+      } catch {
+        dialog.querySelector("output").textContent =
+          "Ссылка выделена. Скопируйте её вручную через Ctrl+C.";
+      }
       return;
     }
     default:
       return send(a);
   }
 }
-async function guard(fn) {
-  if (busy) return;
+let queuedNavigation = null;
+async function guard(fn, navigation = false) {
+  if (busy) {
+    // Keep only the latest destination. Never replay a command against a new state.
+    if (navigation) queuedNavigation = { id, fn };
+    else if (!dialog.open) flash("Дождитесь ответа на предыдущее действие.");
+    return;
+  }
   busy = true;
+  document.body.setAttribute("aria-busy", "true");
   try {
     await fn();
+    while (queuedNavigation) {
+      const next = queuedNavigation;
+      queuedNavigation = null;
+      if (next.id === id && !dialog.open) await next.fn();
+    }
   } catch (err) {
     fail(err);
     if (err.status === 409 && id) await refresh(true).catch(fail);
   } finally {
+    queuedNavigation = null;
     busy = false;
+    document.body.removeAttribute("aria-busy");
   }
 }
+header.addEventListener("change", (e) => {
+  if (e.target.id === "mobileView") {
+    const destination = "go:" + e.target.value;
+    guard(() => act({ dataset: { act: destination } }), true);
+  }
+});
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-act]");
-  if (button) guard(() => act(button));
+  if (button)
+    guard(
+      () => act(button),
+      /^(go:|tab:|list$|home$)/.test(button.dataset.act),
+    );
 });
 dialog.addEventListener("submit", (e) => {
   e.preventDefault();
   const data = new FormData(e.target);
   guard(async () => {
-    await submit(Object.fromEntries(data), data);
-    dialog.close();
+    const button = e.submitter;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+    }
+    try {
+      await submit(Object.fromEntries(data), data);
+      dialog.close();
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    }
   });
 });
 dialog.addEventListener("close", () => {

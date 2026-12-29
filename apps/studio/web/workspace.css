@@ -1,0 +1,680 @@
+/* Organizer workspace */
+.lobby,
+.access {
+  width: min(92%, 1180px);
+}
+.brandWrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.launches,
+.roleGroups {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 18px;
+}
+.launches button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  overflow: hidden;
+  isolation: isolate;
+  white-space: normal;
+  min-height: 222px;
+  padding: 27px 30px;
+  border-radius: 16px;
+  gap: 10px;
+}
+.launches small {
+  font: 600 12px Jet;
+  letter-spacing: 0.07em;
+}
+.launches b {
+  font: 650 clamp(20px, 1.8vw, 26px)/1.28 Unbounded;
+  letter-spacing: -0.04em;
+}
+.launches span {
+  font: 450 15px/1.48 Onest;
+  max-width: 380px;
+  margin-bottom: 8px;
+}
+.launches strong {
+  margin-top: auto;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+}
+.launches strong,
+.launches .withBots:before {
+  transition: 0.22s;
+}
+.launches button:hover strong {
+  transform: translateX(4px);
+}
+.launches .withBots {
+  background: #151a20;
+  color: white;
+}
+.withBots small {
+  color: var(--acid);
+}
+.withBots strong {
+  background: var(--acid);
+  color: #121516;
+}
+.withBots:before,
+.withBots:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.withBots:before {
+  background: url(assets/maps.png) 33.333% 20% / 400% auto no-repeat;
+}
+.withBots:hover:before {
+  transform: scale(1.025);
+}
+.withBots:after {
+  background:
+    linear-gradient(95deg, #0b1118fa 4%, #101722db 40%, #10172255 84%),
+    linear-gradient(0deg, #0b121888, transparent);
+}
+.launches .tryStudio {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.tryStudio small,
+.tryStudio span,
+.mutedInfo,
+.roleHelp p,
+.networkNote,
+.invites p,
+.emptyList,
+.cupRow small,
+.accessRole div > span:not(.tag) {
+  color: var(--mute);
+}
+.tryStudio strong {
+  background: var(--fill);
+  color: var(--ink);
+}
+.networkNote,
+.mutedInfo,
+.emptyList {
+  font-size: 14px;
+  margin: 12px 0;
+}
+.library {
+  margin-top: 30px;
+}
+.library .bar {
+  margin-bottom: 14px;
+}
+.library h3 {
+  margin: 0;
+}
+.library h3 small {
+  font: 500 14px Jet;
+  letter-spacing: 0;
+  color: var(--mute);
+}
+#findCup {
+  width: min(100%, 290px);
+  margin: 0;
+  padding: 11px 14px;
+  font: 500 15px Onest;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#cupRows,
+.roleGroups section,
+.invites {
+  background: var(--panel);
+  border-radius: 15px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.emptyList {
+  padding: 8px 22px;
+}
+.cupRow {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  grid-template-columns: 1.15fr 1fr 150px 20px;
+  width: 100%;
+  padding: 18px 22px;
+  text-align: left;
+  border-radius: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cupRow:hover {
+  background: #f8f9fb;
+}
+.cupRow + .cupRow,
+.accessRole {
+  border-top: 1px solid #e8ebee;
+}
+.cupRow b {
+  font-size: 17px;
+}
+.cupRow small {
+  display: block;
+  margin-top: 5px;
+  font: 450 14px Onest;
+  letter-spacing: 0;
+}
+.cupRow span:last-child {
+  font-size: 20px;
+}
+.invites {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 21px;
+  margin-bottom: 18px;
+}
+.invites p,
+.roleHelp p {
+  font-size: 14px;
+  margin: 4px 0 0;
+}
+.invites .tabs {
+  background: #f0f2f4;
+  border-radius: 10px;
+  padding: 4px;
+}
+.invites .tabs button {
+  min-width: 58px;
+}
+.roleGroups {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.roleGroups section h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 18px 20px;
+}
+.roleGroups h3 small {
+  font: 500 11px Jet;
+  letter-spacing: 0.04em;
+}
+.roleHelp {
+  background: #f1f3f5;
+  border-radius: 10px;
+  margin: 6px 12px 12px;
+  padding: 16px;
+}
+.accessRole {
+  padding: 14px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 136px;
+  align-items: center;
+  gap: 8px;
+}
+.accessRole b {
+  font-size: 16px;
+}
+.accessRole > div {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.accessRole .tag {
+  font-size: 13px;
+  gap: 6px;
+}
+.accessRole div > span:not(.tag) {
+  font-size: 13px;
+  line-height: 1.3;
+}
+.roleActions button {
+  width: 100%;
+  padding: 10px 12px;
+}
+.roleActions .revoke {
+  font-size: 13px;
+  padding: 5px;
+  color: #ac3333;
+}
+.roleActions .revoke:hover {
+  background: #ffefeb;
+}
+.mapPicker {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mapPicker .mapTile {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 10px;
+  margin: 0;
+  padding: 0;
+  aspect-ratio: 1.2;
+  background: #23272b;
+  color: white;
+  min-height: 84px;
+  white-space: normal;
+  align-content: end;
+  text-align: left;
+}
+.mapTile .mapPhoto,
+.mapTile:after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.mapTile .mapPhoto {
+  background: url(assets/maps.png) calc(var(--column) * 100% / 3)
+    calc(var(--row) * 100%) / 400% 200% no-repeat;
+}
+.mapTile:after {
+  content: "";
+  background: linear-gradient(0deg, #090e17f5, transparent 90%);
+}
+.mapTile b,
+.mapTile > span:last-child {
+  display: block;
+  padding: 0 10px 8px;
+  font-size: 14px;
+}
+.mapTile > span:last-child {
+  font-size: 12px;
+  line-height: 1.1;
+}
+.mapTile > span:last-child:empty {
+  display: none;
+}
+.mapPicker label input {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  accent-color: #233617;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.mapTile:has(input:checked) {
+  box-shadow: inset 0 0 0 3px var(--acid);
+}
+.mapTile:has(input:checked) b {
+  color: var(--acid);
+}
+.mapTile:disabled,
+.mapTile:has(input:disabled) {
+  opacity: 0.52;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+.mapTile:focus-within,
+.mapTile:enabled:hover,
+.mapTile:not(:has(input:disabled)):hover {
+  outline: 2px solid #6cabde;
+}
+dialog:has(.mapPicker) {
+  width: min(92vw, 730px);
+}
+@media (max-width: 1140px) {
+  .accessRole {
+    grid-template-columns: 1fr 136px;
+    gap: 6px;
+  }
+  .accessRole .roleActions {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .accessRole .roleState {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+@media (max-width: 860px) {
+  .roleGroups,
+  .launches {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .launches button {
+    min-height: 0;
+    padding: 20px;
+  }
+  .launches b {
+    font-size: 20px;
+  }
+  .accessRole {
+    padding: 14px;
+    grid-template-columns: 1fr 121px;
+  }
+  .accessRole button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .cupRow {
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    padding: 16px;
+  }
+  .cupRow span:nth-child(2) {
+    grid-column: 1/3;
+    grid-row: 2;
+  }
+  .cupRow span:nth-child(2) small {
+    display: inline;
+    margin-left: 12px;
+  }
+  .cupRow span:last-child {
+    display: none;
+  }
+  .cupRow .tag {
+    font-size: 13px;
+  }
+  header nav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: thin;
+  }
+  header nav button {
+    min-height: 38px;
+    flex: 0 0 auto;
+  }
+  .roleGroups h3 small {
+    font-size: 10px;
+  }
+  .mapPicker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library .bar {
+    gap: 10px;
+  }
+  #findCup {
+    width: 100%;
+  }
+}
+@media (max-width: 540px) {
+  header {
+    gap: 4px;
+  }
+  header .brandWrap,
+  header > div:last-child {
+    gap: 5px;
+  }
+  .invites {
+    padding: 14px;
+    gap: 10px;
+  }
+  .invites .tabs {
+    width: 100%;
+  }
+  .invites .tabs button {
+    flex: 1;
+  }
+  .roleGroups section h3 {
+    padding: 14px;
+  }
+  .accessRole {
+    grid-template-columns: 1fr 112px;
+  }
+  .accessRole div > span:not(.tag) {
+    font-size: 12px;
+  }
+  .accessRole .roleState {
+    gap: 3px 6px;
+  }
+  .withBots:after {
+    background: linear-gradient(90deg, #0b1118ef, #0b111891);
+  }
+  .networkNote {
+    font-size: 13px;
+  }
+  .cupRow span:nth-child(2) small {
+    display: block;
+    margin: 4px 0 0;
+  }
+}
+#mobileView {
+  display: none;
+}
+.next p {
+  margin: 0;
+  font: 450 14px/1.45 Onest;
+}
+.next button {
+  white-space: normal;
+}
+.mapRecord {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.mapRecord .flex:empty {
+  display: none;
+}
+.mapPicker .mapPhoto {
+  top: -27%;
+  bottom: auto;
+  aspect-ratio: 3/4;
+}
+.desk .switch .tabs .onAir:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  margin: 0 6px 2px 0;
+  background: #f65452;
+}
+.desk .frame.blank {
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+}
+.cameraGrid .rig {
+  margin: 0;
+}
+.cameraGrid.withPreview .videoSide {
+  align-self: start;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.cameraGrid .rig .bar .flex {
+  margin: 0;
+}
+.cameraGrid .rig h3 {
+  margin: 6px 0 12px;
+}
+.cameraGrid .rig-player {
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 1fr 0.8fr auto;
+  text-align: left;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.cameraGrid .rig-player span {
+  font-size: 13px;
+}
+.cameraGrid .rig-player b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cameraGrid .rig-player:disabled {
+  opacity: 0.62;
+}
+.cameraGrid .camera-notice {
+  margin: 12px 0 16px;
+}
+@media (min-width: 1040px) {
+  .cameraGrid.withPreview {
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .withPreview .videoSide {
+    order: 2;
+  }
+  .withPreview .rig-player {
+    font-size: 14px;
+  }
+}
+@media (min-width: 821px) and (min-height: 600px) and (max-height: 900px) {
+  .desk,
+  .operator {
+    margin-top: 16px;
+  }
+  .desk .title,
+  .operator .title {
+    margin-bottom: 12px;
+  }
+  .desk h1,
+  .operator h1 {
+    font-size: 25px;
+    margin-top: 3px;
+  }
+  .desk .strip {
+    padding: 10px 13px;
+    margin: 0;
+    gap: 20px;
+  }
+  .desk .label {
+    margin: 6px 0 10px;
+  }
+  .rack {
+    padding: 8px 0;
+  }
+  .desk .switch {
+    margin: 14px 0;
+  }
+  .desk .strip .tag {
+    font-size: 13px;
+  }
+  .desk .switch button {
+    padding-block: 11px;
+  }
+  .desk .two:has(.frame) {
+    max-width: min(100%, calc((100vh - 370px) * 3.54 + 20px));
+    margin: auto;
+  }
+  .desk .switch {
+    max-width: min(100%, calc((100vh - 370px) * 3.54 + 20px));
+    margin-inline: auto;
+  }
+  .phone {
+    min-height: min(610px, calc(100vh - 154px));
+  }
+}
+@media (max-width: 820px) {
+  header nav {
+    display: none;
+  }
+  #mobileView {
+    display: block;
+    margin: 0;
+    background: #252831;
+    color: white;
+    width: min(42vw, 224px);
+    border: 1px solid #474954;
+    border-radius: 8px;
+    font: 550 14px Onest;
+    min-height: 41px;
+    padding: 8px;
+  }
+  header:has(#mobileView) .tag {
+    display: none;
+  }
+  header:has(#mobileView) {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 58px;
+  }
+  header .brandBtn {
+    padding-inline: 0;
+  }
+  .desk .switch {
+    align-items: stretch;
+    gap: 14px;
+  }
+  .desk .switch > button {
+    width: 100%;
+  }
+  .cameraGrid .rig-player {
+    min-height: 44px;
+  }
+  .cameraGrid .rig {
+    padding: 14px;
+  }
+}
+@media (max-width: 540px) {
+  .cameraGrid.withPreview .remoteShot {
+    max-height: 160px;
+    object-fit: contain;
+  }
+  .cameraGrid .rig .bar .flex {
+    gap: 6px;
+  }
+  .cameraGrid .rig .bar button {
+    font-size: 13px;
+    padding: 10px;
+  }
+  .phone {
+    min-height: min(585px, calc(100dvh - 114px));
+    padding: 20px;
+  }
+  .phone .cta {
+    gap: 12px;
+  }
+  .phone h3 {
+    margin-top: 6px;
+  }
+  .phone hr {
+    margin-block: 14px;
+  }
+  .phone .cta button {
+    white-space: normal;
+  }
+  .rows button {
+    white-space: normal;
+  }
+  .access .title button {
+    display: none;
+  }
+  .adminrow {
+    margin-bottom: 16px;
+  }
+  .next {
+    padding: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .launches strong,
+  .launches .withBots:before {
+    transition: none;
+  }
+}

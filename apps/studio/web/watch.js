@@ -6,21 +6,44 @@ export function disconnect() {
     pc = null;
   }
 }
+function status(m, live, now) {
+  if (m.status === "done") return "Карта завершена";
+  if (m.closing) return "Сверка итога";
+  if (
+    live &&
+    m.status === "playing" &&
+    (now - m.last > 15 || m.map !== m.server_map)
+  )
+    return "Нет свежего сигнала CS2";
+  if (m.paused) return "Игра на паузе";
+  if (m.review === "requested") return "Судья запросил проверку";
+  if (m.status === "duel") return "Дуэль";
+  return m.status === "playing" ? "Игра идёт" : "Подготовка";
+}
 export function watch(main, t, url, role, now) {
   const m = t.matches[t.current];
   if (!main.querySelector("aside")) {
-    main.innerHTML = `<section>${t.live ? "<video playsinline controls autoplay muted></video>" : '<div id="training"></div>'}<div class="bar"><p>${t.live ? "Включите звук в плеере." : "Репетиция · без видео и звука"}</p>${t.live && url && role === "watch" ? '<button class="accent" data-act="watch">Подключиться</button>' : ""}</div><p id="signal"></p></section><aside></aside>`;
-    if (t.live)
-      main.querySelector("#signal").textContent = !url
-        ? "Канал WHEP не настроен."
-        : role === "owner"
-          ? "Для просмотра откройте ссылку комментатора."
-          : "";
+    const player = url && role === "watch";
+    const content = !t.live
+      ? '<div id="training"></div><p>Пробный матч · без видео и звука</p>'
+      : player
+        ? '<video playsinline controls autoplay muted></video><div class="bar"><p>Включите звук в плеере.</p><button class="accent" data-act="watch">Подключиться</button></div>'
+        : `<article class="watchHelp"><small>ВИДЕО ДЛЯ КОММЕНТАТОРА</small>
+           <h3>${url ? "Откройте ссылку комментатора" : "Видео не подключено"}</h3>
+           <p>${
+             url
+               ? "Выдайте ссылку в разделе «Доступ» и откройте её в отдельной вкладке."
+               : role === "owner"
+                 ? "Чтобы передать видео и звук, настройте канал WHEP в STUDIO_WHEP_URL. Составы и статус игры доступны уже сейчас."
+                 : "Организатор пока не настроил видеоканал. Здесь доступны составы и статус игры."
+           }</p>
+           ${url && role === "owner" ? '<button data-act="go:access" class="accent">Перейти к доступу</button>' : ""}</article>`;
+    main.innerHTML = `<section>${content}<p role="status" id="signal"></p></section><aside></aside>`;
   }
   if (!t.live)
     main.querySelector("#training").innerHTML = frame(t, t.scene, now);
   main.querySelector("aside").innerHTML =
-    `<article><small>${stage(m)}   /   ${maps[m.map]}</small><h3>${esc(t.name)}</h3>${m.paused ? "<p>Игра на паузе</p>" : m.review === "requested" ? "<p>Судья запросил проверку</p>" : ""}${m.teams.map((n) => `<div class="squad"><h3>${team(t, n)}</h3>${t.teams[n].players.map((p) => `<div class="member"><b>${esc(p.nick)}</b>${esc(p.role)}</div>`).join("")}</div>`).join("")}</article>`;
+    `<article><small>${stage(m)}   /   ${maps[m.map]}</small><h3>${esc(t.name)}</h3><p>${status(m, t.live, now)}</p>${m.teams.map((n) => `<div class="squad"><h3>${team(t, n)}</h3>${t.teams[n].players.map((p) => `<div class="member"><b>${esc(p.nick)}</b>${esc(p.role)}</div>`).join("")}</div>`).join("")}</article>`;
 }
 export async function connect(url, token) {
   disconnect();

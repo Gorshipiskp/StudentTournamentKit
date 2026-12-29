@@ -12,19 +12,23 @@ async function test(browser) {
       errors.push(e);
       console.error(String(e));
     });
-    page.setDefaultTimeout(4500);
+    page.setDefaultTimeout(12000);
   };
   observe(p);
   const a = (key, page = p) => page.locator('[data-act="' + key + '"]');
+  const idle = (page) =>
+    page.locator('body:not([aria-busy="true"])').waitFor({ state: "attached" });
   const click = async (key, page = p) => {
     console.log(">", key);
+    await idle(page);
     await a(key, page).first().click();
-    await page.waitForTimeout(140);
+    await idle(page);
   };
   const field = (key) => p.locator('[name="' + key + '"]');
   const submit = async () => {
     await p.locator("dialog form button:not([type])").click();
     await p.locator("dialog").waitFor({ state: "hidden" });
+    await idle(p);
   };
   const snap = async (name, page = p, target = "") => {
     await page.evaluate(() => document.fonts.ready);
@@ -48,7 +52,8 @@ async function test(browser) {
     return other;
   };
   await p.goto(url);
-  await click("list");
+  await a("sample").waitFor();
+  await snap("library");
   await click("sample");
   await snap("overview");
   await click("design");
@@ -187,8 +192,90 @@ async function test(browser) {
   await click("go:cup");
   await p.setViewportSize({ width: 375, height: 844 });
   await snap("phoneCup");
+  // A previous map must keep its own recording markers across a BO3.
+  await p.setViewportSize({ width: 1366, height: 768 });
+  await click("list");
+  await create("bo3", 2);
+  await click("map");
+  await snap("map-picker");
+  await p.locator("dialog input[name=map][value=nuke]").check();
+  await submit();
+  await click("start");
+  await click("go:director");
+  // Hold the marker response until the user has selected another section.
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await p.route(
+    "**/action",
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await a("mark").click();
+    await p.locator('body[aria-busy="true"]').waitFor({ state: "attached" });
+    await a("go:cup").click();
+  } finally {
+    release();
+  }
+  await idle(p);
+  await a("point:0").waitFor();
+  await click("point:0");
+  await click("result");
+  await submit();
+  await click("match:0");
+  const fileEvent = p.waitForEvent("download");
+  await p.locator('dialog [data-act^="moments:"]').first().click();
+  const data = JSON.parse(
+    require("node:fs").readFileSync(await (await fileEvent).path()),
+  );
+  assert.equal(data.map, "nuke");
+  assert.equal(data.marks.length, 1);
+  await click("close");
+  await click("start");
+  await click("point:0");
+  await click("result");
+  await submit();
+  assert.equal((await p.locator(".face > b").textContent()).trim(), "2:0");
+  await click("go:access");
+  await p.reload();
+  await a("link:judge").waitFor();
+  await p.goBack();
+  await a("export").first().waitFor();
+  await click("list");
+  await p.locator("#findCup").fill("нет-такой-команды");
+  assert.equal(await p.locator(".cupRow").count(), 0);
+  await p.locator("#findCup").fill("north");
+  assert.ok(await p.locator(".cupRow").count());
+  await click("practice");
+  await snap("bots");
+  await click("go:watch");
+  await p.locator(".watchHelp").waitFor();
+  assert.equal(await p.locator("video").count(), 0);
+  await click("go:access");
+  await snap("stations");
+  const operator = await invite("operator", 1366, 768);
+  await operator.locator(".camera-notice").waitFor();
+  assert.equal(await operator.locator(".rig-player:disabled").count(), 10);
+  await snap("operator", operator);
+  await operator.close();
+  await p.setViewportSize({ width: 375, height: 844 });
+  await p.selectOption("#mobileView", "cup");
+  await a("link:server").first().waitFor();
+  await snap("phoneBots");
+  await click("link:server");
+  const station = new URL(await field("share").inputValue());
+  assert.equal(station.searchParams.get("station"), "server");
+  assert.ok(station.searchParams.get("match"));
+  await click("close");
   assert.deepEqual(errors, []);
-  console.log("OK · champion, protocol, roles, veto, saved state");
+  console.log(
+    "OK · champion, protocol, roles, veto, BO3 archive, history, mobile",
+  );
 }
 (async () => {
   const b = await chromium.launch({

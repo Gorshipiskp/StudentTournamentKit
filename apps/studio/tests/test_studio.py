@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
@@ -9,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.studio import agent, bridge
+from apps.studio import agent, bridge, practice
 from apps.studio import rules as r
 from apps.studio.main import create_app
 from apps.studio.store import Store
@@ -559,3 +560,158 @@ def test_roster_bot_and_unavailable_details():
     rows[1]["is_bot"] = True
     bridge.players(t, m, rows)
     assert m["side"] is None and "b" not in m["roster"]
+
+
+@pytest.mark.parametrize("fmt", ["bo3", "bo5"])
+def test_series_next_map_has_independent_gotv_and_marks(client, fmt):
+    t = draft(fmt=fmt, live=True)
+    m = r.current(t)
+    stamp = time.time()
+    old = m["id"]
+    m.update(
+        status="playing",
+        score=[13, 9],
+        admitted=True,
+        auto_demo=True,
+        server_map=m["map"],
+        last=stamp,
+        scheduled=1000,
+        record_id="f" * 16,
+        record_at=stamp - 12,
+        started_at=stamp - 10,
+        stopped_at=stamp,
+        closing=True,
+        marks=[{"label": "Первая карта"}],
+        demo={"key": "a" * 16},
+        plugin="old",
+    )
+    t.update(
+        obs={"buffer": True, "at": stamp},
+        ready={"audio": True},
+        save_at=stamp,
+        save_clip="a" * 16,
+        replay={"at": stamp},
+        focus={"target": 0, "match": old},
+    )
+    path = add_cup(client, t)
+    revoked = invite(client, path, "judge")
+    command(client, path, "result")
+    assert client.get(path, headers=auth(revoked)).status_code == 401
+    state = client.app.state.store.get(t["id"])
+    current = r.current(state)
+    assert current["id"] != old and current["score"] == [0, 0]
+    assert current["scheduled"] == 1000 and current["auto_demo"]
+    assert current["maps"][0]["marks"] == m["marks"]
+    assert current["maps"][0]["started_at"] == stamp - 10
+    assert current["maps"][0]["demo"] == m["demo"]
+    assert not {
+        "record_id",
+        "stopped_at",
+        "record_at",
+        "started_at",
+        "marks",
+        "closing",
+        "plugin",
+    }.intersection(current)
+    assert not {"save_at", "save_clip", "replay", "focus"}.intersection(state)
+    assert not state["ready"] and not state["obs"]
+    assert practice.plan(state)["upload"] is None
+    operator = invite(client, path, "operator")
+    response = client.get(path, headers=auth(operator)).json()["cup"]
+    assert "marks" not in r.current(response)["maps"][0]
+    send(client, state, 1, **{**heartbeat(state), "map": "de_" + current["map"]})
+    second = r.current(client.app.state.store.get(t["id"]))
+    assert second["pending"]["kind"] == "record"
+    assert second["pending"]["id"] != "f" * 16
+
+
+def test_catalog_is_explicit_and_searchable_without_sending_rosters(client):
+    t = draft(live=True)
+    add_cup(client, t)
+    summary = next(c for c in client.get("/cups").json()["cups"] if c["id"] == t["id"])
+    assert summary["state"] == "ready" and summary["teams"] == ["Группа 0", "Группа 1"]
+    assert summary["registered"] == summary["total"] == 2
+    assert "7656119" not in json.dumps(summary)
+
+
+def test_mark_does_not_invalidate_judge_action(client):
+    t = r.create("Кубок", 4, 5, demo=True)
+    path = add_cup(client, t)
+    operator = invite(client, path, "operator")
+    judge = invite(client, path, "judge")
+    command(client, path, "mark", token=operator)
+    command(client, path, "review", token=judge)
+    m = r.current(client.get(path).json()["cup"])
+    assert m["review"] == "requested" and len(m["marks"]) == 1
+
+
+def test_rehearsal_score_correction_updates_sides():
+    t = draft()
+    r.execute(t, "start", {})
+    for score, side in [([6, 6], 1), ([6, 4], 0)]:
+        r.execute(t, "score", {"score": score, "reason": "Сверка"})
+        assert r.current(t)["side"] == side
+
+
+def test_recording_cannot_start_before_duels(client):
+    t = draft(live=True, fmt="show")
+    m = r.current(t)
+    m["auto_demo"] = True
+    path = add_cup(client, t)
+    send(client, t, 1, **heartbeat(t))
+    assert not r.current(client.get(path).json()["cup"])["pending"]
+    command(client, path, "record", expect=409)
+    command(client, path, "duel", pair=[0, 0])
+
+
+@pytest.mark.parametrize("state", ["missing", "stale", "playing", "ready"])
+def test_replay_needs_recent_idle_obs(client, state):
+    t = draft(live=True)
+    m = r.current(t)
+    m.update(status="playing")
+    t.update(scene="game", save_clip="a" * 16)
+    t["obs"] = {
+        "saved": t["save_clip"],
+        "replaying": state == "playing",
+        "record": True,
+    }
+    if state != "missing":
+        t["obs"]["at"] = time.time() - (60 if state == "stale" else 0)
+    path = add_cup(client, t)
+    assert client.get(path).status_code == 200
+    command(client, path, "replay", expect=200 if state == "ready" else 409)
+    if state == "missing":
+        command(client, path, "mark")
+        assert (
+            r.current(client.get(path).json()["cup"])["marks"][0]["obs_seconds"] is None
+        )
+
+
+def test_archive_rejects_upload_during_recording(client):
+    t = draft(live=True)
+    m = r.current(t)
+    m.update(recording="studio_test.dem", status="playing")
+    path = add_cup(client, t)
+    raw = b"PBDEMS2\0" + bytes(1400)
+    assert (
+        client.post(
+            path + "/demo/" + m["id"], files={"file": ("test.dem", raw)}
+        ).status_code
+        == 409
+    )
+    assert not r.current(client.get(path).json()["cup"])["demo"]
+
+
+def test_stopped_warmup_record_can_be_kept_without_blocking_start(client):
+    t = draft(live=True)
+    m = r.current(t)
+    m.update(auto_demo=True, stopped_at=time.time(), record_id="f" * 16)
+    path = add_cup(client, t)
+    send(client, t, 1, **heartbeat(t))
+    command(client, path, "map", map="nuke", expect=409)
+    command(client, path, "start", expect=409)
+    command(client, path, "auto_demo")
+    command(client, path, "auto_demo", 1, expect=409)
+    command(client, path, "start", 1)
+    playing = r.current(client.get(path).json()["cup"])
+    assert playing["status"] == "playing" and playing["stopped_at"]

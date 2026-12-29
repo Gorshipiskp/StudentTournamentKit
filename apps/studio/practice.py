@@ -80,6 +80,8 @@ def auto_record(t, m):
     if (
         m.get("auto_demo")
         and m["status"] == "ready"
+        and (t["format"] != "show" or m["bans"])
+        and not m.get("stopped_at")
         and not m.get("record_id")
         and not m["pending"]
         and not m["error"]
@@ -102,7 +104,7 @@ def action(t, m, kind, data):
         at = (
             (obs["duration"] / 1000 + now - obs["at"])
             if obs.get("record")
-            and now - obs["at"] < 5
+            and now - obs.get("at", 0) < 5
             and type(obs.get("duration")) is int
             else None
         )
@@ -116,8 +118,10 @@ def action(t, m, kind, data):
     if kind == "replay":
         obs = t.get("obs", {})
         need(
-            obs.get("saved")
-            and time.time() - obs["at"] < 8
+            m["status"] == "playing"
+            and obs.get("saved")
+            and not obs.get("replaying")
+            and time.time() - obs.get("at", 0) < 6
             and obs.get("saved") == t.get("save_clip")
             and t["scene"] == "game",
             "Сначала сохраните момент через OBS.",
@@ -158,6 +162,10 @@ def action(t, m, kind, data):
             and not m["recording"],
             "Запись уже запрошена.",
         )
+        need(
+            m.get("auto_demo") or not (m.get("stopped_at") or m["demo"]),
+            "Для этой карты уже есть запись.",
+        )
         m["auto_demo"] = not m.get("auto_demo")
         return "Автозапись включена" if m["auto_demo"] else "Автозапись выключена"
     if kind == "close_map":
@@ -183,6 +191,7 @@ def action(t, m, kind, data):
             t.get("practice") and not m["pending"] and not m["recording"],
             "Сначала завершите запись.",
         )
+        need(not m.get("closing") or m["demo"], "Сначала дождитесь сохранения демо.")
         t["shutdown"] = True
         return "Запрошена остановка тестового сервера"
     return None
